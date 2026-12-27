@@ -1723,6 +1723,26 @@
 <context>
     <name>ResourceDetailPage</name>
     <message>
+        <source>已有整合包任务正在进行，请等待完成</source>
+        <translation>已有整合包任務正在進行，請等待完成</translation>
+    </message>
+    <message>
+        <source>无法开始整合包下载，请检查下载信息及游戏目录</source>
+        <translation>無法開始整合包下載，請檢查下載資訊及遊戲目錄</translation>
+    </message>
+    <message>
+        <source>整合包下载完成后将自动导入</source>
+        <translation>整合包下載完成後將自動匯入</translation>
+    </message>
+    <message>
+        <source>安装整合包</source>
+        <translation>安裝整合包</translation>
+    </message>
+    <message>
+        <source>仅下载整合包文件</source>
+        <translation>僅下載整合包檔案</translation>
+    </message>
+    <message>
         <location filename="../ui/pages/ResourceDetailPage.qml" line="108"/>
         <source>已完成 %1</source>
         <translation>已完成 %1</translation>
@@ -7155,6 +7175,22 @@
 <context>
     <name>ShadowLauncher::ShadowBackend</name>
     <message>
+        <source>整合包文件：%1</source>
+        <translation>整合包檔案：%1</translation>
+    </message>
+    <message>
+        <source>整合包文件校验失败，请重新下载</source>
+        <translation>整合包檔案驗證失敗，請重新下載</translation>
+    </message>
+    <message>
+        <source>游戏文件夹已切换，整合包已保存，请手动导入</source>
+        <translation>遊戲資料夾已切換，整合包已儲存，請手動匯入</translation>
+    </message>
+    <message>
+        <source>整合包已保存，导入器暂不可用，请手动导入</source>
+        <translation>整合包已儲存，匯入器暫時無法使用，請手動匯入</translation>
+    </message>
+    <message>
         <location filename="../src/backend/shadow_backend.cpp" line="239"/>
         <source>[完成] 已自动匹配 Java %1: %2</source>
         <translation type="unfinished"></translation>
@@ -8434,6 +8470,10 @@
 <context>
     <name>StageShell</name>
     <message>
+        <source>已有整合包任务正在进行，请等待完成</source>
+        <translation>已有整合包任務正在進行，請等待完成</translation>
+    </message>
+    <message>
         <location filename="../ui/StageShell.qml" line="70"/>
         <source>松开以填入外置登录地址</source>
         <translation>放開以填入外置登入位址</translation>
@@ -8707,6 +8747,14 @@
 </context>
 <context>
     <name>VersionPage</name>
+    <message>
+        <source>整合包任务进行中，请完成后再切换游戏文件夹</source>
+        <translation>整合包任務進行中，請完成後再切換遊戲資料夾</translation>
+    </message>
+    <message>
+        <source>已有整合包任务正在进行，请等待完成</source>
+        <translation>已有整合包任務正在進行，請等待完成</translation>
+    </message>
     <message>
         <location filename="../ui/pages/VersionPage.qml" line="134"/>
         <source>版本名</source>

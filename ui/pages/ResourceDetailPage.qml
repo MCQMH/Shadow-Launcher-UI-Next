@@ -346,6 +346,11 @@ Item {
         page.deps = []
         page.depChecked = {}
         if (!page.b) return
+        if (page.kind === "modpack") {
+            // 整合包的模组清单由导入器解析，下载压缩包时不单独解析前置。
+            page.depsLoading = false
+            return
+        }
         // CurseForge 走另一条链路：CF 的 files 端点 dependencies 恒空，只有 /mods/{id}
         // 的 latestFiles 带依赖（cf_api.cpp fetchModDependencies），版本级接口拿不到。
         // 放在「有没有版本」判断之前：CF 项目即使一个文件都没解析出来，前置依然要显示。
@@ -617,8 +622,11 @@ Item {
         var v = page.currentFile
         if (v && v.url.length > 0)
             jobs.push({ versionId: "", label: v.version || "", depType: "required",
-                        url: v.url, filename: v.filename || page.depFallbackName({ slug: page.slug, version_number: v.version }),
+                        url: v.url, filename: v.filename || (page.kind === "modpack"
+                            ? page.slug + (page.isCfProject ? ".zip" : ".mrpack")
+                            : page.depFallbackName({ slug: page.slug, version_number: v.version })),
                         size: v.size || 0, sha1: v.sha1 || "" })
+        if (page.kind === "modpack") return jobs
         for (var i = 0; i < page.deps.length; ++i) {
             var d = page.deps[i]
             if (d.manualOnly === true) continue     // CF 前置没有文件信息，只是提示
@@ -645,6 +653,37 @@ Item {
     }
 
     function installAll() {
+        if (page.kind === "modpack") {
+            page.installModpack()
+            return
+        }
+        page.downloadFiles()
+    }
+
+    function installModpack() {
+        var v = page.currentFile
+        if (!page.b || !v || !v.url) {
+            page.status = qsTr("该组合没有可下载文件")
+            return
+        }
+        if (page.b.modpackBusy) {
+            page.status = qsTr("已有整合包任务正在进行，请等待完成")
+            return
+        }
+        var filename = v.filename || (page.slug + (page.isCfProject ? ".zip" : ".mrpack"))
+        var id = page.b.downloadModpack(v.url, filename, v.size || 0, v.sha1 || "",
+                                       page.item.title || filename, page.item.icon || "")
+        if (id <= 0) {
+            page.status = qsTr("无法开始整合包下载，请检查下载信息及游戏目录")
+            if (page.toast) page.toast.show(page.status, 3600, "error")
+            return
+        }
+        page.myIds = page.myIds.concat([id])
+        page.status = qsTr("整合包下载完成后将自动导入")
+        page.downloadsStarted()
+    }
+
+    function downloadFiles() {
         page.submitted = 0
         page.missedDeps = []
         page.skippedExisting = 0
@@ -820,6 +859,10 @@ Item {
         if (!page.b) return ""
         var gd = String(page.b.gameDir || "").replace(/[\\/]+$/, "")
         if (gd.length === 0) return ""
+        if (page.kind === "modpack") {
+            var downloads = gd + "/downloads"
+            return page.b.dirExists(downloads) ? downloads : gd
+        }
         var vroot = gd + "/versions"
         var vid = String(page.b.selectedVersion || "")
         if (vid.length > 0) {
@@ -1106,7 +1149,7 @@ Item {
             Rectangle {
                 id: installCard
                 anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                height: 168 + Math.min(4, page.myDls.length) * 15; radius: Theme.rSm
+                height: 168 + (page.kind === "modpack" ? 42 : 0) + Math.min(4, page.myDls.length) * 15; radius: Theme.rSm
                 color: Theme.bgCard2; border.width: 1; border.color: Theme.line
 
                 Text {
@@ -1133,15 +1176,28 @@ Item {
                     anchors.right: parent.right; anchors.rightMargin: 16
                     anchors.top: parent.top; anchors.topMargin: 88
                     implicitHeight: 38
-                    text: page.reqCount > 0 ? qsTr("下载 %1 个文件").arg(page.reqCount + 1) : qsTr("下载")
-                    enabled: page.currentFile !== null
+                    text: page.kind === "modpack" ? qsTr("安装整合包")
+                          : page.reqCount > 0 ? qsTr("下载 %1 个文件").arg(page.reqCount + 1) : qsTr("下载")
+                    enabled: page.currentFile !== null && (page.kind !== "modpack" || (page.b && !page.b.modpackBusy))
                     onClicked: page.installAll()
+                }
+                SButton {
+                    visible: page.kind === "modpack"
+                    kind: 1
+                    anchors.left: parent.left; anchors.leftMargin: 16
+                    anchors.right: parent.right; anchors.rightMargin: 16
+                    anchors.top: parent.top; anchors.topMargin: 132
+                    implicitHeight: 34
+                    text: qsTr("仅下载整合包文件")
+                    enabled: page.currentFile !== null
+                    onClicked: page.downloadFiles()
                 }
                 Text {
                     anchors.left: parent.left; anchors.leftMargin: 16; anchors.right: parent.right; anchors.rightMargin: 16
-                    anchors.top: parent.top; anchors.topMargin: 136
+                    anchors.top: parent.top; anchors.topMargin: page.kind === "modpack" ? 176 : 136
                     visible: page.myDls.length === 0
                     text: page.status.length > 0 ? page.status
+                          : page.kind === "modpack" ? ((page.b && page.b.modpackBusy) ? qsTr("已有整合包任务正在进行，请等待完成") : qsTr("整合包下载完成后将自动导入"))
                           : (page.reqCount > 0 ? qsTr("多文件：选一次文件夹，全部存入") : qsTr("下载时由你选择保存位置"))
                     color: Theme.fg3
                     font.family: Theme.fontFamily; font.pixelSize: 10
@@ -1150,7 +1206,7 @@ Item {
                 // 本页发起的下载：就地显示，不用退出去看下载进度
                 Column {
                     anchors.left: parent.left; anchors.leftMargin: 16; anchors.right: parent.right; anchors.rightMargin: 16
-                    anchors.top: parent.top; anchors.topMargin: 136
+                    anchors.top: parent.top; anchors.topMargin: page.kind === "modpack" ? 176 : 136
                     spacing: 3
                     Repeater {
                         model: page.myDls.slice(0, 4)

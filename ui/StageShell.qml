@@ -184,6 +184,10 @@ Item {
 
             // 整合包是唯一"几乎到处都能导"的类型，不受页面门禁影响
             if (kind === "modpack") {
+                if (root.b.modpackBusy) {
+                    errors.push(qsTr("已有整合包任务正在进行，请等待完成"))
+                    continue
+                }
                 if (root.dropImporter) {
                     root.dropImporter.startImport(root.localizeDropPath(u), "", false, "")
                     // 导入刚开始，必须把用户带到进度页。

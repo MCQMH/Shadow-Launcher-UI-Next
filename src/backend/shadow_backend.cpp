@@ -88,6 +88,7 @@
 #include <QRegularExpression>
 #include <QTranslator>
 #include <QUrl>
+#include <QUuid>
 
 // libwebp: in-process webp→PNG decoding
 #include <webp/decode.h>
@@ -322,6 +323,7 @@ ShadowBackend::ShadowBackend(QObject* parent)
             importer->setVersionBackend(m_version);
             importer->setGameDir(m_app->gameDir());
             importer->setIsolation(m_settings->isolation());
+            connect(importer, &ModpackImporter::busyChanged, this, &ShadowBackend::modpackBusyChanged);
         }
     }
 
@@ -907,10 +909,13 @@ ShadowBackend::ShadowBackend(QObject* parent)
     // ── Mod file download forwarding ──
     connect(m_resource, &ResourceBackend::modFileDownloadStarted,
             this, [this](int dlId, const QString& fileName, qint64 fileSize, const QString& displayName) {
-                Q_UNUSED(fileSize);
+                if (m_packDownload && m_packDownload->downloadId < 0
+                    && QFileInfo(m_packDownload->zipPath).fileName() == fileName)
+                    m_packDownload->downloadId = dlId;
                 QString cardId = QStringLiteral("mod:%1").arg(dlId);
                 m_modDownloadCards.insert(dlId, cardId);
                 if (m_version) m_version->addResourceCard(cardId, displayName.isEmpty() ? fileName : displayName);
+                emit modFileDownloadStarted(dlId, fileName, fileSize, displayName);
             });
     connect(m_resource, &ResourceBackend::modFileDownloadProgress,
             this, [this](int dlId, qint64 received, qint64 total, qint64 speed) {
@@ -918,9 +923,30 @@ ShadowBackend::ShadowBackend(QObject* parent)
                     m_version->updateResourceCard(m_modDownloadCards[dlId],
                         (qreal)received / total, QString(), speed);
                 }
+                emit modFileDownloadProgress(dlId, received, total, speed);
             });
     connect(m_resource, &ResourceBackend::modFileDownloadFinished,
             this, [this](int dlId, bool success, const QString& filePath, const QString& displayName) {
+                std::optional<PackDownloadInfo> pack;
+                QString error;
+                auto* importer = qobject_cast<ModpackImporter*>(m_modpackImporter);
+                if (m_packDownload && m_packDownload->downloadId == dlId) {
+                    pack = m_packDownload;
+                    if (success) {
+                        const QFileInfo file(filePath);
+                        if (file.absoluteFilePath() != pack->zipPath || !file.isFile() || !file.isReadable()
+                            || file.size() <= 0 || ((pack->expectedSize > 0 || !pack->sha1.isEmpty())
+                                && m_resource->checkModFileTarget(file.absolutePath(), file.fileName(),
+                                    pack->expectedSize, pack->sha1) != QStringLiteral("same"))) {
+                            error = tr("整合包文件校验失败，请重新下载");
+                        } else if (QDir::cleanPath(gameDir()) != pack->gameDir) {
+                            error = tr("游戏文件夹已切换，整合包已保存，请手动导入");
+                        } else if (!importer || importer->isBusy()) {
+                            error = tr("整合包已保存，导入器暂不可用，请手动导入");
+                        }
+                        success = error.isEmpty();
+                    }
+                }
                 if (m_modDownloadCards.contains(dlId)) {
                     const QString cardId = m_modDownloadCards[dlId];
                     if (m_version) {
@@ -929,29 +955,26 @@ ShadowBackend::ShadowBackend(QObject* parent)
                             m_version->completeResourceCard(cardId);
                         } else {
                             // 下载器回调 ok=false（如 SHA1 校验失败分支已走 Failed 信号，此处兜底）
-                            m_version->failResourceCard(cardId, tr("下载失败"));
+                            m_version->failResourceCard(cardId, error.isEmpty() ? tr("下载失败") : error);
                         }
                     }
                     m_modDownloadCards.remove(dlId);
                 }
-                // ── 整合包下载完成 → 自动转入导入流程（用户输入版本名注册）──
-                if (m_packDownloads.contains(dlId)) {
-                    const PackDownloadInfo info = m_packDownloads.take(dlId);
-                    m_packDownloading = false;   // 下载阶段结束（无论成败）
-                    if (success && m_modpackImporter) {
-                        auto* importer = qobject_cast<ModpackImporter*>(m_modpackImporter);
-                        qCInfo(logApp) << QStringLiteral("[整合包] 下载完成，自动导入: %1 版本名=%2")
-                            .arg(info.zipPath, info.versionName);
-                        if (importer) {
-                            // 图标随 startImport 传入（任务侧重置/落盘），不再走 setPackIcon 前置设置
-                            importer->startImport(info.zipPath, info.versionName, false, info.iconUrl);
-                        }
-                    } else if (!success) {
-                        qCInfo(logApp) << QStringLiteral("[整合包] 下载失败，不导入: %1").arg(info.zipPath);
+                if (pack) {
+                    // 先转交导入器，再释放下载占位，确保整个安装流程只有一个任务。
+                    if (success) {
+                        qCInfo(logApp) << QStringLiteral("[整合包] 下载完成，自动导入: %1").arg(pack->zipPath);
+                        // 与本地导入共用清单命名、重名处理和图标传递。
+                        importer->startImport(filePath, {}, false, pack->iconUrl);
                     }
+                    m_packDownload.reset();
+                    emit modpackBusyChanged();
                 }
                 // 透传信号给 QML（成功 Toast / 详情页错误弹窗）
-                emit modFileDownloadFinished(dlId, success, filePath, displayName);
+                if (!error.isEmpty())
+                    emit modFileDownloadFailed(dlId, error, displayName);
+                else
+                    emit modFileDownloadFinished(dlId, success, filePath, displayName);
             });
     connect(m_resource, &ResourceBackend::modFileDownloadFailed,
             this, [this](int dlId, const QString& errorDetail, const QString& displayName) {
@@ -961,9 +984,9 @@ ShadowBackend::ShadowBackend(QObject* parent)
                     m_modDownloadCards.remove(dlId);
                 }
                 // 整合包下载失败：移除待导入记录（不进入导入流程）
-                if (m_packDownloads.contains(dlId)) {
-                    m_packDownloads.remove(dlId);
-                    m_packDownloading = false;
+                if (m_packDownload && m_packDownload->downloadId == dlId) {
+                    m_packDownload.reset();
+                    emit modpackBusyChanged();
                     qCInfo(logApp) << QStringLiteral("[整合包] 下载失败，取消自动导入 dlId=%1").arg(dlId);
                 }
                 // 透传信号给 QML（失败 Toast / 详情页错误弹窗）
@@ -983,9 +1006,9 @@ ShadowBackend::ShadowBackend(QObject* parent)
                     if (m_version) m_version->failResourceCard(cardId, reason);
                     m_modDownloadCards.remove(dlId);
                 }
-                if (m_packDownloads.contains(dlId)) {
-                    m_packDownloads.remove(dlId);
-                    m_packDownloading = false;
+                if (m_packDownload && m_packDownload->downloadId == dlId) {
+                    m_packDownload.reset();
+                    emit modpackBusyChanged();
                 }
                 emit modFileDownloadSkipped(dlId, filePath, reason, displayName);
             });
@@ -995,6 +1018,10 @@ ShadowBackend::ShadowBackend(QObject* parent)
                     const QString cardId = m_modDownloadCards[dlId];
                     if (m_version) m_version->failResourceCard(cardId, tr("已取消"));
                     m_modDownloadCards.remove(dlId);
+                }
+                if (m_packDownload && m_packDownload->downloadId == dlId) {
+                    m_packDownload.reset();
+                    emit modpackBusyChanged();
                 }
                 emit modFileDownloadCancelled(dlId, displayName);
             });
@@ -3237,11 +3264,7 @@ void ShadowBackend::cancelVersionInstall(const QString& versionId) {
         bool ok = false;
         const int dlId = versionId.mid(4).toInt(&ok);
         if (ok) {
-            m_resource->cancelModFileDownload(dlId);
-            if (m_packDownloads.contains(dlId)) {
-                m_packDownloads.remove(dlId);
-                m_packDownloading = false;   // 取消整合包下载 → 释放单任务占位
-            }
+            cancelModFileDownload(dlId);
             if (m_modDownloadCards.contains(dlId)) {
                 if (m_version) m_version->removeResourceCard(m_modDownloadCards[dlId]);
                 m_modDownloadCards.remove(dlId);
@@ -3789,15 +3812,67 @@ void ShadowBackend::prefetchDatapacks(const QString& query, const QString& categ
 }
 
 // ── Mod file download proxy ──
+bool ShadowBackend::modpackBusy() const
+{
+    const auto* importer = qobject_cast<ModpackImporter*>(m_modpackImporter);
+    return m_packDownload.has_value() || (importer && importer->isBusy());
+}
+
+int ShadowBackend::downloadModpack(const QString& url, const QString& filename, qint64 size,
+                                  const QString& sha1, const QString& packName, const QString& iconUrl)
+{
+    const QUrl source(url);
+    const QString root = gameDir();
+    if (modpackBusy() || !m_modpackImporter || !m_resource || root.isEmpty()
+        || !source.isValid() || source.host().isEmpty()
+        || (source.scheme() != QStringLiteral("https") && source.scheme() != QStringLiteral("http")))
+        return -1;
+
+    // 文件名来自上游项目元数据，限制为单个 .zip / .mrpack 文件名。
+    static const QRegularExpression unsafeName(QStringLiteral(R"([<>:"/\\|?*\x00-\x1f])"));
+    const QString suffix = QFileInfo(filename).suffix().toLower();
+    if (filename.isEmpty() || unsafeName.match(filename).hasMatch()
+        || (suffix != QStringLiteral("zip") && suffix != QStringLiteral("mrpack")))
+        return -1;
+
+    const QDir downloads(QDir(root).absoluteFilePath(QStringLiteral("downloads")));
+    if (!QDir().mkpath(downloads.absolutePath()))
+        return -1;
+    // 每次直装使用独立归档名，取消后立即重试时不会与旧任务的迟到清理抢同一路径。
+    const QString baseName = QFileInfo(filename).completeBaseName().left(160);
+    QString path;
+    do {
+        path = downloads.absoluteFilePath(baseName + QLatin1Char('-')
+            + QUuid::createUuid().toString(QUuid::WithoutBraces) + QLatin1Char('.') + suffix);
+    } while (QFileInfo::exists(path) || QFileInfo(path).isSymLink()
+           || QFileInfo::exists(path + QStringLiteral(".tmp"))
+           || QFileInfo::exists(path + QStringLiteral(".part")));
+
+    // downloadModFile 同步发 started / skipped，必须提前占位，由 started 回调绑定真实 id。
+    m_packDownload = PackDownloadInfo{-1, path, QDir::cleanPath(root), iconUrl, size, sha1};
+    emit modpackBusyChanged();
+    const QString displayName = tr("整合包文件：%1").arg(packName.isEmpty() ? filename : packName);
+    const int id = m_resource->downloadModFile(url, path, displayName, size, sha1);
+    if (!m_packDownload || m_packDownload->downloadId != id) {
+        // 同步跳过（未发 started）或启动失败时，不留下一个无法完成的待导入任务。
+        if (m_packDownload && m_packDownload->downloadId < 0) {
+            m_packDownload.reset();
+            emit modpackBusyChanged();
+        }
+        return -1;
+    }
+    return id;
+}
+
 int ShadowBackend::downloadModFile(const QString& url, const QString& savePath,
                                     const QString& displayName, qint64 expectedSize,
                                     const QString& sha1, qint64 receivedOffset, int resumeId) {
     return m_resource->downloadModFile(url, savePath, displayName, expectedSize, sha1, receivedOffset, resumeId);
 }
 void ShadowBackend::cancelModFileDownload(int downloadId) {
-    if (m_packDownloads.contains(downloadId)) {
-        m_packDownloads.remove(downloadId);
-        m_packDownloading = false;   // 取消整合包下载 → 释放单任务占位
+    if (m_packDownload && m_packDownload->downloadId == downloadId) {
+        m_packDownload.reset();
+        emit modpackBusyChanged();
     }
     m_resource->cancelModFileDownload(downloadId);
 }

@@ -1723,6 +1723,26 @@
 <context>
     <name>ResourceDetailPage</name>
     <message>
+        <source>已有整合包任务正在进行，请等待完成</source>
+        <translation>A modpack task is already in progress. Please wait for it to finish.</translation>
+    </message>
+    <message>
+        <source>无法开始整合包下载，请检查下载信息及游戏目录</source>
+        <translation>Could not start the modpack download. Check the download information and game directory.</translation>
+    </message>
+    <message>
+        <source>整合包下载完成后将自动导入</source>
+        <translation>The modpack will be imported automatically after downloading.</translation>
+    </message>
+    <message>
+        <source>安装整合包</source>
+        <translation>Install modpack</translation>
+    </message>
+    <message>
+        <source>仅下载整合包文件</source>
+        <translation>Download modpack file only</translation>
+    </message>
+    <message>
         <location filename="../ui/pages/ResourceDetailPage.qml" line="108"/>
         <source>已完成 %1</source>
         <translation>%1 completed</translation>
@@ -7155,6 +7175,22 @@
 <context>
     <name>ShadowLauncher::ShadowBackend</name>
     <message>
+        <source>整合包文件：%1</source>
+        <translation>Modpack archive: %1</translation>
+    </message>
+    <message>
+        <source>整合包文件校验失败，请重新下载</source>
+        <translation>Modpack archive verification failed. Download it again.</translation>
+    </message>
+    <message>
+        <source>游戏文件夹已切换，整合包已保存，请手动导入</source>
+        <translation>The game folder changed. The archive has been saved for manual import.</translation>
+    </message>
+    <message>
+        <source>整合包已保存，导入器暂不可用，请手动导入</source>
+        <translation>The archive has been saved. The importer is unavailable; import it manually.</translation>
+    </message>
+    <message>
         <location filename="../src/backend/shadow_backend.cpp" line="239"/>
         <source>[完成] 已自动匹配 Java %1: %2</source>
         <translation type="unfinished"></translation>
@@ -8434,6 +8470,10 @@
 <context>
     <name>StageShell</name>
     <message>
+        <source>已有整合包任务正在进行，请等待完成</source>
+        <translation>A modpack task is already in progress. Please wait for it to finish.</translation>
+    </message>
+    <message>
         <location filename="../ui/StageShell.qml" line="70"/>
         <source>松开以填入外置登录地址</source>
         <translation>Release to fill in the external sign-in address</translation>
@@ -8707,6 +8747,14 @@
 </context>
 <context>
     <name>VersionPage</name>
+    <message>
+        <source>整合包任务进行中，请完成后再切换游戏文件夹</source>
+        <translation>Wait for the modpack task to finish before switching game folders.</translation>
+    </message>
+    <message>
+        <source>已有整合包任务正在进行，请等待完成</source>
+        <translation>A modpack task is already in progress. Please wait for it to finish.</translation>
+    </message>
     <message>
         <location filename="../ui/pages/VersionPage.qml" line="134"/>
         <source>版本名</source>
