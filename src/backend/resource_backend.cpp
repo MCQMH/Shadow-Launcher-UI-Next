@@ -235,6 +235,8 @@ ResourceBackend::ResourceBackend(QObject* parent)
             this, &ResourceBackend::onModVersionsLoaded);
     connect(m_modMgr, &ModManager::modVersionsPartial,
             this, &ResourceBackend::modVersionsPartial);
+    connect(m_modMgr, &ModManager::modVersionsFailed,
+            this, &ResourceBackend::resourceVersionsFailed);
     connect(m_modMgr, &ModManager::modVersionsProgress,
             this, &ResourceBackend::modVersionsProgress);
     connect(m_modMgr, &ModManager::shaderVersionsLoaded,
@@ -2063,8 +2065,8 @@ void ResourceBackend::searchDatapacksEx(const QString& query, const QString& cat
         m_dpCfAll.clear();
         m_dpMrOffset = 0;
         m_dpCfOffset = 0;
-        m_dpMrMore = true;
-        m_dpCfMore = true;
+        m_dpMrMore = !sourceIsCfOnly(source);
+        m_dpCfMore = !sourceIsMrOnly(source);
         m_dpFallbackUsed = false;
         m_dpShownCount = 0;
         m_dpFail = SearchFailure{};   // D11：新代次，失败归因清零
@@ -2107,7 +2109,7 @@ void ResourceBackend::ensureDpPool()
     m_dpPending = 0;
     m_modMgr->setBusy(true);
 
-    if (!mrOnly && m_dpMrMore) {
+    if (!cfOnly && m_dpMrMore) {
         QUrl url(QStringLiteral("https://mod.mcimirror.top/modrinth/v2/search"));
         QUrlQuery params;
         if (!query.isEmpty())
@@ -2189,7 +2191,7 @@ void ResourceBackend::ensureDpPool()
     }
 
     // ── CurseForge：classId=6945（分类/版本/排序均有效，实测；无加载器概念）──
-    if (!cfOnly && m_cfApi && m_dpCfMore) {
+    if (!mrOnly && m_cfApi && m_dpCfMore) {
         ++m_dpPending;
         const int sortField = sort == QStringLiteral("updated") ? 3
                             : sort == QStringLiteral("name")    ? 4

@@ -57,6 +57,7 @@ Item {
     property var facetVersions: []
     // 按「游戏版本」缓存已拉到的条目：切换版本时不清空，避免来回切反复请求
     property var versionMap: ({})
+    property var requestedCfGames: ({})
     property bool showOld: false
     property var deps: []
     property var depChecked: ({})
@@ -204,13 +205,16 @@ Item {
         page.versions = []
         page.versionsError = ""
         page.versionMap = ({})
+        page.requestedCfGames = ({})
         page.facetVersions = []
         page.gameList = []
         page.loaderList = []
         page.deps = []
         page.depChecked = {}
+        page.depsLoading = false
         page.selGame = ""
         page.selLoader = ""
+        page.loadingVersions = false
         if (!page.b || slug.length === 0) return
         page.loadingVersions = true
         // --ui-res-detail-fail：强制进入「版本列表加载失败」态（截图验收用）。
@@ -225,7 +229,7 @@ Item {
         // CF：先拿完整版本清单（1 个请求），再拉最新文件用于首屏；
         // 用户切到别的版本时按需再拉（见 ensureGameLoaded）。
         if (isCf && page.b.fetchCfVersionFacets) page.b.fetchCfVersionFacets(slug)
-        if (page.kind === "mod") {
+        if (page.kind === "mod" || page.kind === "datapack") {
             if (isCf) page.b.fetchModVersionsCf(slug); else page.b.fetchModVersions([slug])
         } else if (page.kind === "modpack") {
             page.b.fetchModpackVersions(slug)
@@ -236,16 +240,15 @@ Item {
         }
     }
 
-    function joinList(v) {
-        if (!v) return ""
-        if (typeof v === "string") return v
-        if (Array.isArray(v)) return v.join(", ")
+    function stringList(v) {
+        if (!v) return []
+        if (typeof v === "string") return v.split(",").map(function(s) { return s.trim() }).filter(function(s) { return s.length > 0 })
         if (typeof v.length === "number") {
             var out = []
             for (var i = 0; i < v.length; ++i) out.push(String(v[i]))
-            return out.join(", ")
+            return out
         }
-        return String(v)
+        return [String(v)]
     }
 
     function applyVersions(s, vers, details) {
@@ -255,11 +258,18 @@ Item {
         page.pickedId = ""
         var list = vers || []
         var arr = []
-        var gset = {}
         for (var i = 0; i < list.length; ++i) {
             var key = list[i]
             var d = details[key] || ({})
             var gv = d.game_version || ""
+            var loaders = page.stringList(d.loaders)
+            // 同一 Modrinth 项目可同时发布模组和数据包，仅展示数据包版本。
+            if (page.kind === "datapack" && !page.isCfProject && loaders.length > 0
+                    && loaders.indexOf("datapack") < 0) continue
+            // Modrinth 的同一文件 id 会覆盖多个游戏版本的条目，必须保留完整版本集合。
+            // CF 使用每个文件 × 游戏版本的复合 key，保持逐版本条目以免同一文件重复展示。
+            var gameVersions = d.id ? page.stringList(d.game_versions) : []
+            if (gameVersions.length === 0 && gv.length > 0) gameVersions = [gv]
             arr.push({
                 // CF 的 files 端点不返回 Modrinth 式的版本 id（见 cf_api.cpp fetchFilesAsVersions），
                 // 恒空会让 pickedId 永远是 ""：旧版本行点了没反应、选中态也亮不起来。
@@ -271,14 +281,13 @@ Item {
                 version: d.version_number || d.filename || key,
                 date: (d.date_published || "").substring(0, 10),
                 ts: d.date_published || "",
-                gameVersions: gv,
-                loaders: page.joinList(d.loaders),
+                gameVersions: gameVersions,
+                loaders: loaders,
                 url: d.url || "",
                 filename: d.filename || "",
                 size: d.size || 0,
                 sha1: d.sha1 || ""
             })
-            if (gv.length > 0) gset[gv] = true
         }
         // 合并进缓存（同一 id 覆盖），再整体重建。切换游戏版本时会多次进来，
         // 若直接覆盖 page.versions，用户切回上一个版本就得重新请求。
@@ -290,6 +299,7 @@ Item {
         for (var bk in merged) all.push(merged[bk])
         page.versions = all
         page.loadingVersions = false
+        page.versionsError = ""
 
         // 下拉框：以 facetVersions（后端给的完整清单）为准，再并上已抓到的版本
         var gset2 = {}
@@ -297,12 +307,17 @@ Item {
             var fg = String(page.facetVersions[fi])
             if (fg.length > 0) gset2[fg] = true
         }
-        for (var g in gset) gset2[g] = true
+        for (var vi = 0; vi < all.length; ++vi) {
+            for (var gi = 0; gi < all[vi].gameVersions.length; ++gi)
+                gset2[all[vi].gameVersions[gi]] = true
+        }
         var gs = []
         for (var g2 in gset2) gs.push(g2)
         page.gameList = page.sortGameVersions(gs)
         if (page.selGame.length === 0 && gs.length > 0) page.selGame = page.gameList[0]
         page.refreshLoaders()
+        // Facets 可能先于首批文件返回，首批结束再补查选中的数据包游戏版本。
+        if (page.kind === "datapack") page.ensureGameLoaded(page.selGame)
     }
 
     // 版本号倒序（纯字符串排序会把 1.9 排在 1.10 后面，所以逐段比数字）
@@ -329,18 +344,25 @@ Item {
         for (var i = 0; i < page.versions.length; ++i) {
             if (page.versions[i].gameVersions.indexOf(gv) >= 0) return   // 已有，不用拉
         }
-        if (page.loadingVersions) return
+        if (page.loadingVersions || page.versionsError.length > 0) return
+        if (page.requestedCfGames[gv]) return
+        var requested = {}
+        for (var k in page.requestedCfGames) requested[k] = true
+        requested[gv] = true
+        page.requestedCfGames = requested
         page.loadingVersions = true
         page.b.fetchModVersionsCf(page.slug, gv)
     }
 
     function refreshLoaders() {
-        if (page.selGame.length === 0) { page.loaderList = []; page.selLoader = ""; page.refreshDeps(); return }
+        if (page.kind === "datapack" || page.selGame.length === 0) {
+            page.loaderList = []; page.selLoader = ""; page.refreshDeps(); return
+        }
         var set = {}
         for (var i = 0; i < page.versions.length; ++i) {
             var v = page.versions[i]
             if (v.gameVersions.indexOf(page.selGame) < 0) continue
-            var parts = v.loaders.split(",")
+            var parts = v.loaders
             for (var k = 0; k < parts.length; ++k) {
                 var t = parts[k].trim()
                 if (t.length > 0) set[t] = true
@@ -350,7 +372,7 @@ Item {
         for (var key in set) ls.push(key)
         ls.sort()
         page.loaderList = ls
-        if (ls.length > 0 && ls.indexOf(page.selLoader) < 0) page.selLoader = ls[0]
+        if (ls.indexOf(page.selLoader) < 0) page.selLoader = ls.length > 0 ? ls[0] : ""
         page.refreshDeps()
     }
 
@@ -358,8 +380,8 @@ Item {
         page.deps = []
         page.depChecked = {}
         if (!page.b) return
-        if (page.kind === "modpack") {
-            // 整合包的模组清单由导入器解析，下载压缩包时不单独解析前置。
+        if (page.kind === "modpack" || page.kind === "datapack") {
+            // 整合包由导入器解析；数据包下载仅保存所选文件，不能把模组前置混入存档目录。
             page.depsLoading = false
             return
         }
@@ -430,7 +452,7 @@ Item {
         // CF 依赖走这条：后端映射出名称/图标，但不带前置文件的 url/filename，
         // 所以只做展示提示（manualOnly），不进批量下载队列。
         function onCfDependenciesResolved(modId, deps) {
-            if (modId !== page.slug) return
+            if (modId !== page.slug || page.kind === "datapack" || page.kind === "modpack") return
             page.cfDepsPending = ""
             page.depsLoading = false
             var list = []
@@ -454,7 +476,7 @@ Item {
             page.depChecked = {}
         }
         function onVersionDependenciesResolved(versionId, deps) {
-            if (!page.currentFile || versionId !== page.currentFile.id) return
+            if (page.kind === "datapack" || page.kind === "modpack" || !page.currentFile || versionId !== page.currentFile.id) return
             page.depsLoading = false
             page.deps = deps || []
             var m = {}
@@ -634,11 +656,11 @@ Item {
         var v = page.currentFile
         if (v && v.url.length > 0)
             jobs.push({ versionId: "", label: v.version || "", depType: "required",
-                        url: v.url, filename: v.filename || (page.kind === "modpack"
+                        url: v.url, filename: v.filename || (page.kind === "datapack" ? page.slug + ".zip" : page.kind === "modpack"
                             ? page.slug + (page.isCfProject ? ".zip" : ".mrpack")
                             : page.depFallbackName({ slug: page.slug, version_number: v.version })),
                         size: v.size || 0, sha1: v.sha1 || "" })
-        if (page.kind === "modpack") return jobs
+        if (page.kind === "modpack" || page.kind === "datapack") return jobs
         for (var i = 0; i < page.deps.length; ++i) {
             var d = page.deps[i]
             if (d.manualOnly === true) continue     // CF 前置没有文件信息，只是提示
@@ -793,7 +815,7 @@ Item {
 
     function pushJob(url, filename, size, sha1, label) {
         var q = page.dlQueue.slice()
-        q.push({ url: url, filename: filename || "download.jar", size: size || 0, sha1: sha1 || "", label: label || "" })
+        q.push({ url: url, filename: filename || (page.kind === "datapack" ? page.slug + ".zip" : "download.jar"), size: size || 0, sha1: sha1 || "", label: label || "" })
         page.dlQueue = q
         // 批量装填阶段不要自动开跑（由 startPlan 装完统一启动）
         if (q.length === 1 && !page.batchFilling) page.nextInQueue()
@@ -917,7 +939,18 @@ Item {
     function dirUrl(p) {
         var s = String(p || "").replace(/\\/g, "/")
         if (s.length === 0) return ""
-        return s.charAt(1) === ":" ? "file:///" + s : "file://" + s
+        var encoded = encodeURI(s).replace(/#/g, "%23").replace(/\?/g, "%3F")
+        if (s.indexOf("//") === 0) return "file:" + encoded
+        return s.charAt(1) === ":" ? "file:///" + encoded : "file://" + encoded
+    }
+    function localFilePath(url) {
+        var s = String(url || "")
+        if (s.indexOf("file:") !== 0) return s
+        s = s.substring(5)
+        if (s.indexOf("///") === 0) s = s.substring(2)
+        if (s.charAt(0) === "/" && s.charAt(2) === ":") s = s.substring(1)
+        try { s = decodeURIComponent(s) } catch (e) { }
+        return s
     }
     // 验收用：给定时 installAll 不弹原生「选择文件夹」，直接下到这里。
     // 原生 QFileDialog 自动化点不动，Batch 下载（模组 + 前置）此前一直没法端到端回归。
@@ -1073,8 +1106,7 @@ Item {
                : qsTr("选择保存位置")
         onAccepted: {
             var j = page.pendingJob
-            var p = String(selectedFile)
-            var path = p.replace(/^file:\/{2,3}/i, "")
+            var path = page.localFilePath(selectedFile)
             var cut = path.lastIndexOf("/")
             if (cut > 0) {
                 page.lastDir = path.substring(0, cut)
@@ -1405,7 +1437,7 @@ Item {
                 Rectangle {
                     id: gameBox
                     anchors.left: parent.left; anchors.leftMargin: 18; anchors.top: gLabel.bottom; anchors.topMargin: 8
-                    width: (parent.width - 46) * 0.5; height: 40; radius: Theme.rSm
+                    width: page.kind === "datapack" ? parent.width - 36 : (parent.width - 46) * 0.5; height: 40; radius: Theme.rSm
                     color: Theme.bgCard2; border.width: 1
                     border.color: gameHover.containsMouse ? Theme.line2 : Theme.line
                     Text {
@@ -1428,12 +1460,14 @@ Item {
                 }
                 Text {
                     id: lLabel
+                    visible: page.kind !== "datapack"
                     anchors.left: gameBox.right; anchors.leftMargin: 18; anchors.top: parent.top; anchors.topMargin: 16
                     text: qsTr("加载器"); color: page.selGame.length === 0 ? Theme.fg3 : Theme.fg3
                     font.family: Theme.fontFamily; font.pixelSize: 11
                 }
                 Rectangle {
                     id: loaderBox
+                    visible: page.kind !== "datapack"
                     anchors.left: gameBox.right; anchors.leftMargin: 18
                     anchors.right: parent.right; anchors.rightMargin: 18
                     anchors.top: lLabel.bottom; anchors.topMargin: 8
@@ -1464,7 +1498,8 @@ Item {
                     anchors.bottom: parent.bottom; anchors.bottomMargin: 14
                     text: page.loadingVersions ? qsTr("正在读取版本…")
                         : (page.versionsError.length > 0 ? qsTr("版本列表读取失败，可点右侧「重试」")
-                           : (page.selGame.length === 0 ? qsTr("选择版本后，加载器只列出该版本实际有文件的项")
+                           : (page.kind === "datapack" ? (page.selGame.length === 0 ? qsTr("选择版本") : qsTr("该版本 %1 个文件").arg(page.comboList.length))
+                              : page.selGame.length === 0 ? qsTr("选择版本后，加载器只列出该版本实际有文件的项")
                               : qsTr("%1 个加载器 · 该组合 %2 个版本").arg(page.loaderList.length).arg(page.comboList.length)))
                     color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 10
                 }

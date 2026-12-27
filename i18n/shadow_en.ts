@@ -1952,6 +1952,10 @@
         <translation>%1 loaders · %2 versions for this combination</translation>
     </message>
     <message>
+        <source>该版本 %1 个文件</source>
+        <translation>%1 files for this version</translation>
+    </message>
+    <message>
         <location filename="../ui/pages/ResourceDetailPage.qml" line="1024"/>
         <source>可下载版本</source>
         <translation>Downloadable versions</translation>
@@ -5072,7 +5076,11 @@
     <message>
         <location filename="../src/core/mod_manager.cpp" line="300"/>
         <source>获取版本失败: HTTP %1</source>
-        <translation type="unfinished"></translation>
+        <translation>Failed to fetch versions: HTTP %1</translation>
+    </message>
+    <message>
+        <source>版本列表响应无效</source>
+        <translation>Invalid version list response</translation>
     </message>
     <message>
         <location filename="../src/core/mod_manager.cpp" line="327"/>

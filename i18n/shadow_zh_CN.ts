@@ -1916,6 +1916,10 @@
         <translation>%1 个加载器 · 该组合 %2 个版本</translation>
     </message>
     <message>
+        <source>该版本 %1 个文件</source>
+        <translation>该版本 %1 个文件</translation>
+    </message>
+    <message>
         <location filename="../ui/pages/ResourceDetailPage.qml" line="1024"/>
         <source>可下载版本</source>
         <translation>可下载版本</translation>
@@ -5033,6 +5037,10 @@
         <location filename="../src/core/mod_manager.cpp" line="300"/>
         <source>获取版本失败: HTTP %1</source>
         <translation>获取版本失败: HTTP %1</translation>
+    </message>
+    <message>
+        <source>版本列表响应无效</source>
+        <translation>版本列表响应无效</translation>
     </message>
     <message>
         <location filename="../src/core/mod_manager.cpp" line="327"/>
