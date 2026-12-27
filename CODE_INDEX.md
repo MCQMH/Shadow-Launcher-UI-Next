@@ -285,7 +285,7 @@ tools/                    一次性脚本（抓数据/出图/验证），不属�
 | 文件 | 职责 | 关键入口 |
 |---|---|---|
 | `ui/AgreementGate.qml` | 首次启动协议门禁与退场动画 | accept, docTitles |
-| `ui/LaunchOverlay.qml` | 启动浮层：总进度、节点清单、失败诊断 | active, rows, crash |
+| `ui/LaunchOverlay.qml` | 启动进度、实际 Java 路径与选择原因、失败诊断 | active, rows, crash |
 | `ui/Main.qml` | 主窗口：尺寸适配与外壳/启动动画挂载 | StageShell, StartupIntro, UpdateCardWindow |
 | `ui/MinRoot.qml` | 诊断用最小根窗口 | Window |
 | `ui/SideBar.qml` | 侧栏导航与选中滑块 | navActivated, mainItems |

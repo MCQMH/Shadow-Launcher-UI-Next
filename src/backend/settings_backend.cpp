@@ -1315,6 +1315,8 @@ SettingsBackend::VersionJavaPlan SettingsBackend::versionJavaPlan(const QString&
         }
         // 精简 JRE 可能没有 release，留到用户启动时再用 -version 确认。
         const bool compatible = !info.major || VersionJava::compatible(info.major, required);
+        if (!compatible && !plan.selected.isEmpty() && key == javaPathKey(plan.selected))
+            plan.reason = tr("指定的 Java %1 与版本要求不符").arg(info.major);
         plan.choices.append(QVariantMap{
             {QStringLiteral("path"), info.path}, {QStringLiteral("version"), info.version},
             {QStringLiteral("bundled"), local}, {QStringLiteral("compatible"), compatible}
@@ -1334,14 +1336,29 @@ SettingsBackend::VersionJavaPlan SettingsBackend::versionJavaPlan(const QString&
         return (a.major ? a.major : INT_MAX) < (b.major ? b.major : INT_MAX);
     });
     for (const auto& info : bundled) plan.preferred.append(info.path);
+    if (plan.followGlobal) plan.reason = tr("跟随全局设置");
+    else if (!plan.selected.isEmpty()) {
+        if (!plan.preferred.isEmpty()) plan.reason = tr("使用本版本指定的 Java");
+        else if (plan.reason.isEmpty())
+            plan.reason = QFileInfo(plan.selected).isFile() ? tr("指定的文件不是有效的 64 位 Java")
+                                                           : tr("指定的 Java 文件不存在");
+    } else {
+        plan.reason = plan.preferred.isEmpty() ? tr("未找到兼容的版本内 Java")
+                                               : tr("优先使用兼容的版本内 Java");
+    }
     return plan;
 }
 
-QString SettingsBackend::probeVersionJava(const QStringList& paths, int required)
+QString SettingsBackend::probeVersionJava(const QStringList& paths, int required, QString* failure)
 {
     for (const auto& path : paths) {
-        const JavaInfo info = getJavaInfo(path);
-        if (VersionJava::compatible(info.major, required)) return info.path;
+        const JavaInfo info = getJavaInfo(path, failure);
+        if (VersionJava::compatible(info.major, required)) {
+            if (failure) failure->clear();
+            return info.path;
+        }
+        if (failure && info.major > 0)
+            *failure = tr("检测到的 Java %1 与版本要求不符").arg(info.major);
         qCWarning(logJava) << "[Java] Version runtime unavailable or incompatible";
     }
     return {};

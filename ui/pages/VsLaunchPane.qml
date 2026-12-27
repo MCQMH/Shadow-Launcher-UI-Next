@@ -162,7 +162,7 @@ Item {
                         anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         items: pane.javaLabels
-                        fallback: qsTr("指定的 Java 不可用")
+                        fallback: pane.javaPlan.reason || qsTr("指定的 Java 不可用")
                         onActivated: (i) => {
                             if (!pane.s) return
                             const path = i >= 2 ? pane.javaChoices[i - 2].path : ""

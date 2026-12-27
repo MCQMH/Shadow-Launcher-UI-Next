@@ -51,13 +51,17 @@ int main(int argc, char** argv)
     check(plan(8).preferred == QStringList{legacy}, "Java 8 exact");
     check(plan(25).preferred.isEmpty(), "too old");
     check(!VersionJava::compatible(25, 17), "Java 17 compatibility ceiling");
-    check(SettingsBackend::probeVersionJava({newer}, 21).isEmpty(), "reject misleading release");
+    QString reason;
+    check(SettingsBackend::probeVersionJava({newer}, 21, &reason).isEmpty() && reason.contains("17"),
+          "explain actual incompatible Java version");
     check(SettingsBackend::probeVersionJava({exact}, 17) == exact, "actual version probe");
     check(settings.setVersionJavaChoice("Pack", 2, newer), "manual choice");
     check(plan(17).preferred == QStringList{newer}, "manual before automatic");
+    check(plan(8).preferred.isEmpty() && plan(8).reason.contains("21"), "explain incompatible choice");
     check(settings.javaPath().isEmpty() && settings.versionJavaMode("Other") == 0, "isolated settings");
     check(settings.versionJavaPlan("../Pack", 17).preferred.isEmpty(), "reject traversal");
     check(QFile::remove(newer) && plan(17).preferred.isEmpty(), "missing manual path falls through");
+    check(plan(17).reason.contains("不存在"), "explain missing Java");
     check(settings.setVersionJavaChoice("Pack", 3, {}) && plan(17).preferred.isEmpty(), "follow global");
     check(settings.setVersionJavaChoice("Pack", 0, {}) && plan(17).preferred == QStringList{exact},
           "restore automatic");

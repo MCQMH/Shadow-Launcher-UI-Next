@@ -113,12 +113,13 @@ public:
     struct VersionJavaPlan {
         QStringList preferred;
         QString selected;
+        QString reason;
         bool followGlobal = false;
         QVariantList choices;
     };
     VersionJavaPlan versionJavaPlan(const QString& versionId, int required) const;
     QString globalJavaForLaunch(int required) const;
-    static QString probeVersionJava(const QStringList& paths, int required);
+    static QString probeVersionJava(const QStringList& paths, int required, QString* failure = nullptr);
     Q_INVOKABLE int versionJvmArgsMode(const QString& versionId) const;
     Q_INVOKABLE void setVersionJvmArgsMode(const QString& versionId, int mode);
     Q_INVOKABLE QString versionJvmArgs(const QString& versionId) const;

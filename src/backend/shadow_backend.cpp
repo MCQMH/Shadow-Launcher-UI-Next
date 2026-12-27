@@ -221,27 +221,32 @@ ShadowBackend::ShadowBackend(QObject* parent)
     m_launch->setJavaMatcher([this](int required) {
         return m_settings->globalJavaForLaunch(required);
     });
-    m_launch->setJavaRefresher([this](const QString& id, std::function<void(QString)> done) {
+    m_launch->setJavaRefresher([this](const QString& id, LaunchBackend::JavaRefreshDone done) {
         const int required = requiredJavaMajor(id);
         const auto plan = m_settings->versionJavaPlan(id, required);
-        const auto refreshGlobal = [this, done]() {
+        const auto refreshGlobal = [this, done](const QString& reason) {
             connect(m_settings, &SettingsBackend::javaScanFinished, this,
-                    [done]() { done({}); }, Qt::SingleShotConnection);
+                    [done, reason]() { done({}, reason); }, Qt::SingleShotConnection);
             m_settings->scanJavaInstallations();
         };
         if (plan.preferred.isEmpty()) {
-            refreshGlobal();
+            refreshGlobal(plan.followGlobal ? plan.reason : tr("%1，回退到全局设置").arg(plan.reason));
             return;
         }
         // 只在用户启动时运行版本里的 -version；探测失败不阻断原来的全局匹配和自动安装。
-        auto* watcher = new QFutureWatcher<QString>(this);
-        connect(watcher, &QFutureWatcher<QString>::finished, this, [watcher, done, refreshGlobal]() {
-            const auto path = watcher->result();
+        using Result = QPair<QString, QString>;
+        auto* watcher = new QFutureWatcher<Result>(this);
+        connect(watcher, &QFutureWatcher<Result>::finished, this, [watcher, done, refreshGlobal, reason = plan.reason]() {
+            const auto [path, failure] = watcher->result();
             watcher->deleteLater();
-            if (path.isEmpty()) refreshGlobal();
-            else done(path);
+            if (path.isEmpty()) refreshGlobal(tr("%1，回退到全局设置").arg(failure));
+            else done(path, reason);
         });
-        watcher->setFuture(QtConcurrent::run(&SettingsBackend::probeVersionJava, plan.preferred, required));
+        watcher->setFuture(QtConcurrent::run([paths = plan.preferred, required]() {
+            QString failure;
+            const QString path = SettingsBackend::probeVersionJava(paths, required, &failure);
+            return Result(path, failure);
+        }));
     });
 
     // ── Java 一键安装完成后：自动刷新两处 Java 状态 ──
@@ -3621,6 +3626,7 @@ QVariantMap ShadowBackend::versionJavaOptions(const QString& versionId)
         {QStringLiteral("required"), required}, {QStringLiteral("choices"), plan.choices},
         {QStringLiteral("selected"), plan.selected}, {QStringLiteral("global"), plan.followGlobal},
         {QStringLiteral("fallback"), !plan.selected.isEmpty() && plan.preferred.isEmpty()},
+        {QStringLiteral("reason"), plan.reason},
         {QStringLiteral("effective"), effective}
     };
 }

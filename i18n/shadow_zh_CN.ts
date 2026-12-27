@@ -4789,6 +4789,21 @@
         <source>无法打开: %1</source>
         <translation>无法打开: %1</translation>
     </message>
+    <message>
+        <location filename="../src/backend/launch_backend.cpp" line="717"/>
+        <source>未找到可用运行时，已自动安装 Java %1</source>
+        <translation>未找到可用运行时，已自动安装 Java %1</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/launch_backend.cpp" line="1455"/>
+        <source>使用指定的 Java</source>
+        <translation>使用指定的 Java</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/launch_backend.cpp" line="1470"/>
+        <source>使用全局设置</source>
+        <translation>使用全局设置</translation>
+    </message>
 </context>
 <context>
     <name>ShadowLauncher::Launcher</name>
@@ -7162,6 +7177,46 @@
         <source>图片 (*.png *.jpg *.jpeg *.webp *.bmp)</source>
         <translation>图片 (*.png *.jpg *.jpeg *.webp *.bmp)</translation>
     </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1319"/>
+        <source>指定的 Java %1 与版本要求不符</source>
+        <translation>指定的 Java %1 与版本要求不符</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1339"/>
+        <source>跟随全局设置</source>
+        <translation>跟随全局设置</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1341"/>
+        <source>使用本版本指定的 Java</source>
+        <translation>使用本版本指定的 Java</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1343"/>
+        <source>指定的文件不是有效的 64 位 Java</source>
+        <translation>指定的文件不是有效的 64 位 Java</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1344"/>
+        <source>指定的 Java 文件不存在</source>
+        <translation>指定的 Java 文件不存在</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1346"/>
+        <source>未找到兼容的版本内 Java</source>
+        <translation>未找到兼容的版本内 Java</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1347"/>
+        <source>优先使用兼容的版本内 Java</source>
+        <translation>优先使用兼容的版本内 Java</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1361"/>
+        <source>检测到的 Java %1 与版本要求不符</source>
+        <translation>检测到的 Java %1 与版本要求不符</translation>
+    </message>
 </context>
 <context>
     <name>ShadowLauncher::ShadowBackend</name>
@@ -7503,6 +7558,11 @@
         <location filename="../src/backend/shadow_backend.cpp" line="5293"/>
         <source>自动重启失败，请手动重新打开启动器以完成更新</source>
         <translation>自动重启失败，请手动重新打开启动器以完成更新</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/shadow_backend.cpp" line="233"/>
+        <source>%1，回退到全局设置</source>
+        <translation>%1，回退到全局设置</translation>
     </message>
 </context>
 <context>

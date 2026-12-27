@@ -152,7 +152,8 @@ public:
     using JavaMatcherFn = std::function<QString(int requiredMajor)>;
     void setJavaMatcher(JavaMatcherFn fn) { m_javaMatcher = std::move(fn); }
     /// 异步验证版本 Java。无可用项时刷新全局列表，回传空路径以继续原有匹配 / 安装。
-    using JavaRefreshFn = std::function<void(const QString&, std::function<void(QString)> onDone)>;
+    using JavaRefreshDone = std::function<void(QString path, QString reason)>;
+    using JavaRefreshFn = std::function<void(const QString&, JavaRefreshDone onDone)>;
     void setJavaRefresher(JavaRefreshFn fn) { m_javaRefreshFn = std::move(fn); }
     /// 请求在启动状态机内自动安装指定版本 Java（由 ShadowBackend 在 Java 匹配失败时设置）
     void setJavaAutoInstallRequest(int major) { m_javaAutoInstallMajor = major; }
@@ -335,6 +336,7 @@ private:
     QString m_resolvedJsonPath;  // flexible json path (set during check step 2)
     QString m_resolvedJarPath;   // flexible jar path
     QString m_pendingJavaPath;
+    QString m_javaReason;
     int m_pendingMaxMemory = 0;
     QString m_pendingJvmArgs;
     QString m_pendingGameArgs;
