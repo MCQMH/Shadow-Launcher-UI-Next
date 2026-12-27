@@ -1687,6 +1687,26 @@
 <context>
     <name>ResourceDetailPage</name>
     <message>
+        <source>版本名称</source>
+        <translation>版本名称</translation>
+    </message>
+    <message>
+        <source>请输入版本名称</source>
+        <translation>请输入版本名称</translation>
+    </message>
+    <message>
+        <source>下载完成后将使用此名称导入实例。</source>
+        <translation>下载完成后将使用此名称导入实例。</translation>
+    </message>
+    <message>
+        <source>确认安装</source>
+        <translation>确认安装</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
+    <message>
         <source>已有整合包任务正在进行，请等待完成</source>
         <translation>已有整合包任务正在进行，请等待完成</translation>
     </message>
@@ -7145,6 +7165,18 @@
 </context>
 <context>
     <name>ShadowLauncher::ShadowBackend</name>
+    <message>
+        <source>请输入版本名称</source>
+        <translation>请输入版本名称</translation>
+    </message>
+    <message>
+        <source>版本名称无效，请检查非法字符、保留名称或长度（最多 128 字符）</source>
+        <translation>版本名称无效，请检查非法字符、保留名称或长度（最多 128 字符）</translation>
+    </message>
+    <message>
+        <source>名称已存在</source>
+        <translation>名称已存在</translation>
+    </message>
     <message>
         <source>整合包文件：%1</source>
         <translation>整合包文件：%1</translation>

@@ -18,6 +18,7 @@
 #include "../core/update_manager.h"
 #include "../core/icon_cache.h"
 #include "../core/modpack_importer.h"
+#include "../core/modpack/modpack_common.h"
 #include "../core/modpack/modpack_exporter.h"
 #include "../core/local_mod_manager.h"
 #include "../multiplayer/multiplayer_manager.h"
@@ -964,8 +965,8 @@ ShadowBackend::ShadowBackend(QObject* parent)
                     // 先转交导入器，再释放下载占位，确保整个安装流程只有一个任务。
                     if (success) {
                         qCInfo(logApp) << QStringLiteral("[整合包] 下载完成，自动导入: %1").arg(pack->zipPath);
-                        // 与本地导入共用清单命名、重名处理和图标传递。
-                        importer->startImport(filePath, {}, false, pack->iconUrl);
+                        // 保留确认时指定的版本名，导入器负责最终重名处理及图标传递。
+                        importer->startImport(filePath, pack->versionName, false, pack->iconUrl);
                     }
                     m_packDownload.reset();
                     emit modpackBusyChanged();
@@ -3818,8 +3819,35 @@ bool ShadowBackend::modpackBusy() const
     return m_packDownload.has_value() || (importer && importer->isBusy());
 }
 
+QString ShadowBackend::modpackVersionNameError(const QString& versionName) const
+{
+    if (versionName.trimmed().isEmpty()) return tr("请输入版本名称");
+    if (!VersionBackend::isValidVersionName(versionName))
+        return tr("版本名称无效，请检查非法字符、保留名称或长度（最多 128 字符）");
+    const QFileInfo target(QDir(gameDir() + QStringLiteral("/versions")).filePath(versionName));
+    if (target.exists() || target.isSymLink()) return tr("名称已存在");
+    return {};
+}
+
+QString ShadowBackend::suggestModpackVersionName(const QString& filename) const
+{
+    // 下载前还不能读清单，使用用户已选文件的文件名（去扩展名）作为建议名称。
+    QString base = QFileInfo(filename).completeBaseName().left(120).trimmed();
+    if (!VersionBackend::isValidVersionName(base)) {
+        base = sanitizeVersionName(base);
+        const QString dots = QStringLiteral("..");
+        base.replace(dots, QStringLiteral("_"));
+        if (!VersionBackend::isValidVersionName(base)) base = QStringLiteral("Modpack");
+    }
+    QString candidate = base;
+    for (int i = 2; !modpackVersionNameError(candidate).isEmpty(); ++i)
+        candidate = base + QLatin1Char('-') + QString::number(i);
+    return candidate;
+}
+
 int ShadowBackend::downloadModpack(const QString& url, const QString& filename, qint64 size,
-                                  const QString& sha1, const QString& packName, const QString& iconUrl)
+                                  const QString& sha1, const QString& packName, const QString& iconUrl,
+                                  const QString& versionName)
 {
     const QUrl source(url);
     const QString root = gameDir();
@@ -3827,6 +3855,7 @@ int ShadowBackend::downloadModpack(const QString& url, const QString& filename, 
         || !source.isValid() || source.host().isEmpty()
         || (source.scheme() != QStringLiteral("https") && source.scheme() != QStringLiteral("http")))
         return -1;
+    if (!versionName.isEmpty() && !modpackVersionNameError(versionName).isEmpty()) return -1;
 
     // 文件名来自上游项目元数据，限制为单个 .zip / .mrpack 文件名。
     static const QRegularExpression unsafeName(QStringLiteral(R"([<>:"/\\|?*\x00-\x1f])"));
@@ -3849,9 +3878,10 @@ int ShadowBackend::downloadModpack(const QString& url, const QString& filename, 
            || QFileInfo::exists(path + QStringLiteral(".part")));
 
     // downloadModFile 同步发 started / skipped，必须提前占位，由 started 回调绑定真实 id。
-    m_packDownload = PackDownloadInfo{-1, path, QDir::cleanPath(root), iconUrl, size, sha1};
+    m_packDownload = PackDownloadInfo{-1, path, QDir::cleanPath(root), iconUrl, versionName, size, sha1};
     emit modpackBusyChanged();
-    const QString displayName = tr("整合包文件：%1").arg(packName.isEmpty() ? filename : packName);
+    const QString displayName = tr("整合包文件：%1").arg(versionName.isEmpty()
+        ? (packName.isEmpty() ? filename : packName) : versionName);
     const int id = m_resource->downloadModFile(url, path, displayName, size, sha1);
     if (!m_packDownload || m_packDownload->downloadId != id) {
         // 同步跳过（未发 started）或启动失败时，不留下一个无法完成的待导入任务。

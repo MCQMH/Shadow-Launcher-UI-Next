@@ -601,8 +601,11 @@ public:
     Q_INVOKABLE QVariantMap resolveProjectLinks(const QString& title, const QString& slug, const QString& kind) const;
 
     // Mod file download
+    Q_INVOKABLE QString suggestModpackVersionName(const QString& filename) const;
+    Q_INVOKABLE QString modpackVersionNameError(const QString& versionName) const;
     Q_INVOKABLE int downloadModpack(const QString& url, const QString& filename, qint64 size,
-                                    const QString& sha1, const QString& packName, const QString& iconUrl);
+                                    const QString& sha1, const QString& packName, const QString& iconUrl,
+                                    const QString& versionName = {});
     bool modpackBusy() const;
     Q_INVOKABLE int downloadModFile(const QString& url, const QString& savePath, const QString& displayName,
                                     qint64 expectedSize, const QString& sha1, qint64 receivedOffset = 0, int resumeId = -1);
@@ -1111,6 +1114,7 @@ private:
         QString zipPath;
         QString gameDir;
         QString iconUrl;
+        QString versionName;
         qint64 expectedSize = 0;
         QString sha1;
     };

@@ -5636,12 +5636,10 @@ void VersionBackend::repairVersion(const QString& versionId)
 
 
 
-namespace {
-
 // 版本 id 会直接拼成 <gameDir>/versions/<id>，只允许单段目录名。
 // 与 settings_backend.cpp 的 isSafeVersionId 同源，另加 Windows 非法字符、结尾空格/点
 // （Windows 会静默裁掉结尾空格与点，导致真实目录名和函数认为的名字不一致）与长度上限。
-bool isValidVersionName(const QString& id)
+bool VersionBackend::isValidVersionName(const QString& id)
 {
     if (id.isEmpty() || id.size() > 128) return false;
     if (id == QLatin1String(".") || id == QLatin1String("..")) return false;
@@ -5652,10 +5650,14 @@ bool isValidVersionName(const QString& id)
         if (kIllegal.contains(c)) return false;
     }
     if (id.endsWith(QLatin1Char(' ')) || id.endsWith(QLatin1Char('.'))) return false;
+#ifdef Q_OS_WIN
+    // 设备名即使带扩展名也不能作为 Windows 版本目录名。
+    static const QRegularExpression reserved(QStringLiteral(R"(^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])$)"),
+                                             QRegularExpression::CaseInsensitiveOption);
+    if (reserved.match(id.section(QLatin1Char('.'), 0, 0).trimmed()).hasMatch()) return false;
+#endif
     return true;
 }
-
-}  // namespace
 
 // 把版本目录里的 <from>.json/.jar 改成 <to>.*，并改写 JSON 的 id 字段。
 // 用途：OptiFine 的 QProcess 安装器只按自己的名字产物命名（1.21.4-OptiFine_HD_U_J3），

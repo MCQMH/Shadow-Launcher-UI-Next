@@ -1723,6 +1723,26 @@
 <context>
     <name>ResourceDetailPage</name>
     <message>
+        <source>版本名称</source>
+        <translation>Version name</translation>
+    </message>
+    <message>
+        <source>请输入版本名称</source>
+        <translation>Enter a version name</translation>
+    </message>
+    <message>
+        <source>下载完成后将使用此名称导入实例。</source>
+        <translation>The instance will use this name after downloading.</translation>
+    </message>
+    <message>
+        <source>确认安装</source>
+        <translation>Confirm installation</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
         <source>已有整合包任务正在进行，请等待完成</source>
         <translation>A modpack task is already in progress. Please wait for it to finish.</translation>
     </message>
@@ -7174,6 +7194,18 @@
 </context>
 <context>
     <name>ShadowLauncher::ShadowBackend</name>
+    <message>
+        <source>请输入版本名称</source>
+        <translation>Enter a version name</translation>
+    </message>
+    <message>
+        <source>版本名称无效，请检查非法字符、保留名称或长度（最多 128 字符）</source>
+        <translation>Invalid version name. Check for invalid characters, reserved names or length (128 characters max).</translation>
+    </message>
+    <message>
+        <source>名称已存在</source>
+        <translation>Name already exists</translation>
+    </message>
     <message>
         <source>整合包文件：%1</source>
         <translation>Modpack archive: %1</translation>

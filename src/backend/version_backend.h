@@ -246,6 +246,7 @@ public:
     Q_INVOKABLE void repairVersion(const QString& versionId);
     Q_INVOKABLE bool renameVersion(const QString& oldId, const QString& newId);
     Q_INVOKABLE bool cloneVersion(const QString& sourceId, const QString& newId);
+    static bool isValidVersionName(const QString& id);
     Q_INVOKABLE QString copyVersionPath(const QString& versionId);
 
     // User data import integration

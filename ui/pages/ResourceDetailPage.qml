@@ -68,6 +68,10 @@ Item {
     property var fileCache: ({})
     property var dlQueue: []
     property var pendingJob: null
+    property var pendingModpackInstall: null
+    property string modpackInstallName: ""
+    property string modpackInstallNameError: ""
+    property string modpackInstallError: ""
     property string status: ""
     // 批量下载：一次选文件夹，全部文件按各自文件名落盘（保存对话框一次只能选一个文件，
     // 逐个弹框既慢又不符合"一起下载"的语义）。
@@ -95,8 +99,13 @@ Item {
         page.revealStep = 0
         revealTimer.restart()
     }
-    onVisibleChanged: if (visible) page.playReveal()
-    else page.revealStep = 0
+    onVisibleChanged: {
+        if (visible) page.playReveal()
+        else {
+            page.revealStep = 0
+            if (modpackNamePopup) modpackNamePopup.close()
+        }
+    }
     Timer {
         id: revealTimer
         interval: Theme.staggerStep
@@ -185,7 +194,10 @@ Item {
 
     Rectangle { anchors.fill: parent; color: Theme.bg; z: -1 }
 
-    onItemChanged: Qt.callLater(page.loadVersions)
+    onItemChanged: {
+        if (modpackNamePopup) modpackNamePopup.close()
+        Qt.callLater(page.loadVersions)
+    }
     Component.onCompleted: if (slug.length > 0) Qt.callLater(page.loadVersions)
 
     function loadVersions() {
@@ -671,13 +683,42 @@ Item {
             return
         }
         var filename = v.filename || (page.slug + (page.isCfProject ? ".zip" : ".mrpack"))
-        var id = page.b.downloadModpack(v.url, filename, v.size || 0, v.sha1 || "",
-                                       page.item.title || filename, page.item.icon || "")
-        if (id <= 0) {
-            page.status = qsTr("无法开始整合包下载，请检查下载信息及游戏目录")
-            if (page.toast) page.toast.show(page.status, 3600, "error")
+        // 确认框打开时记住选中的文件；版本列表继续加载时也不会替换安装目标。
+        page.pendingModpackInstall = {
+            url: v.url, filename: filename, size: v.size || 0, sha1: v.sha1 || "",
+            packName: page.item.title || filename, icon: page.item.icon || ""
+        }
+        var suggested = page.b.suggestModpackVersionName(filename)
+        modpackNameInput.text = suggested
+        modpackNameInput.input.text = suggested
+        page.updateModpackInstallName(suggested)
+        modpackNamePopup.open()
+    }
+
+    function updateModpackInstallName(name) {
+        page.modpackInstallName = name
+        page.modpackInstallNameError = page.b ? page.b.modpackVersionNameError(name) : ""
+        page.modpackInstallError = ""
+    }
+
+    function confirmModpackInstall() {
+        var job = page.pendingModpackInstall
+        if (!job || !page.b) return
+        page.modpackInstallNameError = page.b.modpackVersionNameError(page.modpackInstallName)
+        if (page.modpackInstallNameError.length > 0) return
+        if (page.b.modpackBusy) {
+            page.modpackInstallError = qsTr("已有整合包任务正在进行，请等待完成")
             return
         }
+        var id = page.b.downloadModpack(job.url, job.filename, job.size, job.sha1,
+                                       job.packName, job.icon, page.modpackInstallName)
+        if (id <= 0) {
+            page.modpackInstallNameError = page.b.modpackVersionNameError(page.modpackInstallName)
+            if (page.modpackInstallNameError.length === 0)
+                page.modpackInstallError = qsTr("无法开始整合包下载，请检查下载信息及游戏目录")
+            return
+        }
+        modpackNamePopup.close()
         page.myIds = page.myIds.concat([id])
         page.status = qsTr("整合包下载完成后将自动导入")
         page.downloadsStarted()
@@ -897,6 +938,8 @@ Item {
             page.autoKickPending = false
             autoKick.stop()
             page.installAll()
+            if (page.kind === "modpack" && page.pendingModpackInstall)
+                page.confirmModpackInstall()
         }
     }
     function popQueue() {
@@ -908,6 +951,116 @@ Item {
         else {
             page.status = qsTr("已提交下载")
             if (page.submitted > 0) page.downloadsStarted()
+        }
+    }
+
+    // 与版本页命名框统一：单行输入、暗色卡片、细描边及淡入缩放。
+    Popup {
+        id: modpackNamePopup
+        parent: page
+        anchors.centerIn: parent
+        width: Math.min(380, Math.max(0, page.width - 32))
+        modal: true
+        focus: true
+        padding: 0
+        closePolicy: Popup.CloseOnEscape
+        transformOrigin: Item.Center
+        onOpened: {
+            modpackNameInput.input.forceActiveFocus()
+            modpackNameInput.input.selectAll()
+        }
+        onClosed: page.pendingModpackInstall = null
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.durBase; easing.type: Theme.easeEnter }
+                NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: Theme.durBase; easing.type: Theme.easeEnter }
+            }
+        }
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.durFast; easing.type: Theme.easeExit }
+                NumberAnimation { property: "scale"; from: 1; to: 0.98; duration: Theme.durFast; easing.type: Theme.easeExit }
+            }
+        }
+        background: Rectangle {
+            radius: Theme.rMd
+            color: Theme.bgCard2
+            border.width: 1
+            border.color: Theme.line2
+        }
+        contentItem: Column {
+            width: modpackNamePopup.width
+            padding: 18
+            spacing: 12
+            Text {
+                text: qsTr("安装整合包")
+                color: Theme.fg
+                font.family: Theme.fontFamily
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+            }
+            Text {
+                width: parent.width - 36
+                text: page.pendingModpackInstall ? page.pendingModpackInstall.filename : ""
+                color: Theme.fg2
+                font.family: Theme.fontFamily
+                font.pixelSize: 12
+                wrapMode: Text.WrapAnywhere
+                maximumLineCount: 2
+                elide: Text.ElideRight
+            }
+            Column {
+                width: parent.width - 36
+                spacing: 6
+                Text {
+                    text: qsTr("版本名称")
+                    color: Theme.fg3
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                }
+                SInput {
+                    id: modpackNameInput
+                    width: parent.width
+                    placeholder: qsTr("请输入版本名称")
+                    onEdited: (value) => page.updateModpackInstallName(value)
+                    Connections {
+                        target: modpackNameInput.input
+                        function onAccepted() {
+                            if (modpackConfirmButton.enabled && modpackNamePopup.opened)
+                                page.confirmModpackInstall()
+                        }
+                    }
+                }
+                Text {
+                    width: parent.width
+                    text: page.modpackInstallNameError || page.modpackInstallError
+                          || qsTr("下载完成后将使用此名称导入实例。")
+                    color: (page.modpackInstallNameError || page.modpackInstallError) ? Theme.dangerText : Theme.fg3
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 11
+                    wrapMode: Text.Wrap
+                }
+            }
+            Row {
+                spacing: 8
+                SButton {
+                    kind: 1
+                    height: 32
+                    radius: 2
+                    text: qsTr("取消")
+                    onClicked: modpackNamePopup.close()
+                }
+                SButton {
+                    id: modpackConfirmButton
+                    kind: 0
+                    height: 32
+                    radius: 2
+                    text: qsTr("确认安装")
+                    enabled: page.pendingModpackInstall !== null && page.b
+                             && !page.b.modpackBusy && page.modpackInstallNameError.length === 0
+                    onClicked: page.confirmModpackInstall()
+                }
+            }
         }
     }
 
