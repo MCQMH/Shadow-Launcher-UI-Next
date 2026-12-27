@@ -385,11 +385,11 @@ tools/                    一次性脚本（抓数据/出图/验证），不属�
 | `tests/test_java_autoinstall.cpp` | Java 自动安装异步流程测试 | main |
 | `tests/test_java_cancel.cpp` | Java 自动安装取消与清理测试 | main |
 | `tests/test_java_rules.cpp` | MC 版本到 Java 需求规则快照 | main |
-| `tests/test_mod_updates.cpp` | 已安装 Mod 的更新匹配和替换失败恢复测试 | ModUpdatesTest |
 | `tests/test_java_scan.cpp` | 系统 Java 扫描（含 MC runtime）测试 | main |
 | `tests/test_jingwei_retry.cpp` | 精卫补位重试回归测试 | testEngineRetry, testTaskLayerRetryVisibility |
 | `tests/test_launch_detail.cpp` | 启动参数细节（GC/全屏/进服/JVM）测试 | main |
 | `tests/test_minecraft_layout.cpp` | 外部 .minecraft 布局识别测试 | probeMinecraftFolder, resolveVersionGameDir |
+| `tests/test_mod_updates.cpp` | 已安装 Mod 的更新匹配和替换失败恢复测试 | ModUpdatesTest |
 | `tests/test_modpack.cpp` | 整合包模块离线与在线自测 | runOfflineTests, runOnlineTests |
 | `tests/test_resource_fetch_engine.cpp` | 司南资源拉取缓存与图标测试 | main |
 | `tests/test_slf4j_dedup.cpp` | NeoForge slf4j 绑定去重测试 | main |
