@@ -9781,6 +9781,36 @@
         <source>已清空 JVM 参数</source>
         <translation>已清空 JVM 參數</translation>
     </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="33"/>
+        <source>自动选择（优先版本内 Java）</source>
+        <translation>自動選擇（優先使用版本內 Java）</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="34"/>
+        <source>版本内</source>
+        <translation>版本內</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="60"/>
+        <source>指定的 Java 不可用</source>
+        <translation>指定的 Java 無法使用</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="179"/>
+        <source>浏览</source>
+        <translation>瀏覽</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="189"/>
+        <source>已回退</source>
+        <translation>已改用全域設定</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="189"/>
+        <source>启动 Java</source>
+        <translation>啟動 Java</translation>
+    </message>
 </context>
 <context>
     <name>VsMemoryPane</name>
@@ -10117,6 +10147,16 @@
         <location filename="../ui/pages/VsOverviewPane.qml" line="213"/>
         <source>游戏目录</source>
         <translation>遊戲目錄</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsOverviewPane.qml" line="64"/>
+        <source>%1 · 已回退</source>
+        <translation>%1 · 已改用全域設定</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsOverviewPane.qml" line="66"/>
+        <source>%1 · 版本内</source>
+        <translation>%1 · 版本內</translation>
     </message>
 </context>
 <context>

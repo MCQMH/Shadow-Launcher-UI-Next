@@ -9781,6 +9781,36 @@ If you continue, files whose source can&apos;t be found will be packed as-is.</t
         <source>已清空 JVM 参数</source>
         <translation>JVM arguments cleared</translation>
     </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="33"/>
+        <source>自动选择（优先版本内 Java）</source>
+        <translation>Automatic (prefer bundled Java)</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="34"/>
+        <source>版本内</source>
+        <translation>Bundled</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="60"/>
+        <source>指定的 Java 不可用</source>
+        <translation>Selected Java is unavailable</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="179"/>
+        <source>浏览</source>
+        <translation>Browse</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="189"/>
+        <source>已回退</source>
+        <translation>Fallback</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="189"/>
+        <source>启动 Java</source>
+        <translation>Launch Java</translation>
+    </message>
 </context>
 <context>
     <name>VsMemoryPane</name>
@@ -10117,6 +10147,16 @@ This cannot be undone.</translation>
         <location filename="../ui/pages/VsOverviewPane.qml" line="213"/>
         <source>游戏目录</source>
         <translation>Game folder</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsOverviewPane.qml" line="64"/>
+        <source>%1 · 已回退</source>
+        <translation>%1 · Fallback</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsOverviewPane.qml" line="66"/>
+        <source>%1 · 版本内</source>
+        <translation>%1 · Bundled</translation>
     </message>
 </context>
 <context>

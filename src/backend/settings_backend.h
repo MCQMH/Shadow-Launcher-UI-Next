@@ -108,6 +108,17 @@ public:
     // ── Per-version Java/launch overrides ──
     Q_INVOKABLE int versionJavaMode(const QString& versionId) const;
     Q_INVOKABLE void setVersionJavaMode(const QString& versionId, int mode);
+    Q_INVOKABLE bool setVersionJavaChoice(const QString& versionId, int mode, const QString& path);
+    Q_INVOKABLE QString browseVersionJava();
+    struct VersionJavaPlan {
+        QStringList preferred;
+        QString selected;
+        bool followGlobal = false;
+        QVariantList choices;
+    };
+    VersionJavaPlan versionJavaPlan(const QString& versionId, int required) const;
+    QString globalJavaForLaunch(int required) const;
+    static QString probeVersionJava(const QStringList& paths, int required);
     Q_INVOKABLE int versionJvmArgsMode(const QString& versionId) const;
     Q_INVOKABLE void setVersionJvmArgsMode(const QString& versionId, int mode);
     Q_INVOKABLE QString versionJvmArgs(const QString& versionId) const;
@@ -314,6 +325,7 @@ public:
 
 signals:
     void javaPathChanged();
+    void versionJavaChanged(const QString& versionId);
     /// 一次 Java 扫描完整结束（刷新按钮/自动检测完成后弹 toast）
     void javaScanFinished();
     void javaReadyChanged();
@@ -378,8 +390,8 @@ private:
     QVector<JavaInfo> findAllJava();
     /// 读 java -version 拿主版本。reason 非空时写入**本地化**的失败原因
     /// （文件不在 / 不是 64 位 / 进程起不来 / 输出解析不到），供界面说明为什么拒绝。
-    JavaInfo getJavaInfo(const QString& exePath, QString* reason = nullptr);
-    int parseMajorVersion(const QString& versionStr);
+    static JavaInfo getJavaInfo(const QString& exePath, QString* reason = nullptr);
+    static int parseMajorVersion(const QString& versionStr);
     bool tryAddJavaResult(const QString& exePath, QSet<QString>& seenBinDirs,
                           QVector<JavaInfo>& out);
     QString findJavaInDir(const QString& dirPath);

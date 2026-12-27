@@ -9748,6 +9748,36 @@
         <source>已清空 JVM 参数</source>
         <translation>已清空 JVM 参数</translation>
     </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="33"/>
+        <source>自动选择（优先版本内 Java）</source>
+        <translation>自动选择（优先版本内 Java）</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="34"/>
+        <source>版本内</source>
+        <translation>版本内</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="60"/>
+        <source>指定的 Java 不可用</source>
+        <translation>指定的 Java 不可用</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="179"/>
+        <source>浏览</source>
+        <translation>浏览</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="189"/>
+        <source>已回退</source>
+        <translation>已回退</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="189"/>
+        <source>启动 Java</source>
+        <translation>启动 Java</translation>
+    </message>
 </context>
 <context>
     <name>VsMemoryPane</name>
@@ -10084,6 +10114,16 @@
         <location filename="../ui/pages/VsOverviewPane.qml" line="213"/>
         <source>游戏目录</source>
         <translation>游戏目录</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsOverviewPane.qml" line="64"/>
+        <source>%1 · 已回退</source>
+        <translation>%1 · 已回退</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsOverviewPane.qml" line="66"/>
+        <source>%1 · 版本内</source>
+        <translation>%1 · 版本内</translation>
     </message>
 </context>
 <context>

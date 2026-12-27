@@ -160,6 +160,7 @@ void LaunchBackend::launch(const QString& versionId, const QString& username,
     m_cancelled = false;
     m_launchProgress = 0;
     m_javaListRefreshed = false;   // 新一轮启动：Step 1 重新刷新 Java 列表
+    ++m_javaCheckEpoch;
     m_authlibProbed = false;       // 新一轮启动：重新探测外置服务器
     m_authlibArgAdded = false;     // 避免 javaagent 参数被注入两次
 
@@ -1420,21 +1421,21 @@ void LaunchBackend::runNextCheck()
     case 1: {
         // Step 1 (10%): Java environment
         // ── 2026-08-08：Java 检测/匹配/自动安装全部在启动状态机内完成 ──
-        // 先刷新 Java 列表（保证检测基于最新安装，启动器开着时删 Java 也能感知；
-        // 刷新不弹 toast），完成后再做需求判定与匹配。
+        // 优先检查版本 Java，未找到可用项时刷新全局列表并按兼容范围匹配。
         emit launchCheckProgress(tr("检查 Java 环境..."));
         m_launchProgress = 10;
         emit launchProgressChanged(10, tr("检查 Java 环境..."));
         qCDebug(logLaunch) << "[PROGRESS] 10% - 检查 Java 环境...";
 
         // 0) 首次进入 Step 1：刷新 Java 列表（异步），完成后重新进入本步继续
-        if (!m_javaListRefreshed && m_javaRefreshFn) {
+        if (!m_javaListRefreshed && m_javaRefreshFn && !QFileInfo(m_pendingJavaPath).isFile()) {
             m_javaListRefreshed = true;
             m_checkTimer->stop();   // 暂停状态机，等刷新完成
             emit launchCheckProgress(tr("正在检测 Java 环境..."));
             qCInfo(logLaunch) << QStringLiteral("[启动] 刷新 Java 列表...");
-            m_javaRefreshFn([this]() {
-                if (m_cancelled) return;
+            m_javaRefreshFn(m_pendingVersionId, [this, epoch = m_javaCheckEpoch](QString path) {
+                if (m_cancelled || epoch != m_javaCheckEpoch) return;
+                m_pendingJavaPath = path;
                 qCInfo(logLaunch) << QStringLiteral("[启动] Java 列表刷新完成，继续检查");
                 if (m_checkTimer) m_checkTimer->start();   // 重新进入 Step 1
             });
@@ -1442,10 +1443,11 @@ void LaunchBackend::runNextCheck()
         }
 
         // 0) 若调用方已提供明确路径（手动选择）且存在 → 直接用
-        if (!m_pendingJavaPath.isEmpty() && QFileInfo::exists(m_pendingJavaPath)) {
+        if (QFileInfo(m_pendingJavaPath).isFile()) {
             qCInfo(logLaunch) << QStringLiteral("[启动] 使用指定的 Java: %1").arg(m_pendingJavaPath);
         } else {
             // 1) 解析需求版本（版本 JSON + inheritsFrom 链 / MC 版本推断）
+            m_pendingJavaPath.clear();
             int requiredMajor = m_javaMajorResolver ? m_javaMajorResolver(m_pendingVersionId) : 0;
             if (requiredMajor > 0)
                 qCInfo(logLaunch) << QStringLiteral("[启动] 版本 %1 需要 Java %2")

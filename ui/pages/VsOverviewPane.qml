@@ -47,16 +47,24 @@ Item {
     readonly property string lastPlayed: (b && pane.versionId.length > 0)
         ? b.lastPlayedLabelFor(pane.versionId) : ""
 
+    property var javaPlan: ({})
+    function refreshJava() {
+        if (pane.b && pane.versionId) pane.javaPlan = pane.b.versionJavaOptions(pane.versionId)
+    }
+    onVersionIdChanged: pane.refreshJava()
+    Connections {
+        target: pane.s
+        function onJavaPathChanged() { pane.refreshJava() }
+        function onVersionJavaChanged(vid) { if (vid === pane.versionId) pane.refreshJava() }
+    }
     readonly property string javaText: {
-        if (!pane.s) return "—"
-        var mode = pane.s.versionJavaMode(pane.versionId)
-        var ver = pane.s.javaVersion || ""
-        // 全局 Java 为空 = 自动选择（启动时按版本需求匹配）。多 Java 之后这是常态，
-        // 显示「未就绪」会让人以为没配 Java（2026-12-03）。
-        if (ver.length === 0) ver = qsTr("自动选择")
-        if (mode === 0) return qsTr("%1 · 跟随全局").arg(ver)
-        if (mode === 1) return qsTr("版本目录内 Java")
-        return qsTr("%1 · 已指定").arg(ver)
+        const plan = pane.javaPlan
+        const entry = (plan.choices || []).find(item => item.path === plan.effective)
+        const ver = entry && entry.version ? "Java " + entry.version : qsTr("自动选择")
+        if (plan.fallback) return qsTr("%1 · 已回退").arg(ver)
+        if (plan.selected) return qsTr("%1 · 已指定").arg(ver)
+        if (entry && entry.bundled) return qsTr("%1 · 版本内").arg(ver)
+        return qsTr("%1 · 跟随全局").arg(ver)
     }
     readonly property string memText: {
         if (!pane.s) return "—"
@@ -77,7 +85,10 @@ Item {
         pane.b.listSavesAsync(pane.versionId)
     }
 
-    Component.onCompleted: pane.refreshCounts()
+    Component.onCompleted: {
+        pane.refreshJava()
+        pane.refreshCounts()
+    }
 
     Connections {
         target: pane.b

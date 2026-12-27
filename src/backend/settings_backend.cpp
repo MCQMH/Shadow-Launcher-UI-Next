@@ -4,6 +4,7 @@
 #include "../core/region_utils.h"
 #include "../utils/types.h"
 #include "../core/version_isolation.h"
+#include "../core/version_java.h"
 #include "../utils/logger.h"
 
 #include <QDesktopServices>
@@ -1253,6 +1254,97 @@ void SettingsBackend::setVersionJavaMode(const QString& versionId, int mode)
                 QCoreApplication::applicationName());
     s.setValue(QStringLiteral("versionLaunch/") + versionId + QStringLiteral("/javaMode"), mode);
     s.sync();
+    emit versionJavaChanged(versionId);
+}
+
+bool SettingsBackend::setVersionJavaChoice(const QString& versionId, int mode, const QString& path)
+{
+    if (!isSafeVersionId(versionId) || (mode != 0 && mode != 2 && mode != 3)) return false;
+    const QFileInfo file(path);
+    if (mode == 2 && !VersionJava::isJavaExecutable(path)) return false;
+    QSettings s(QCoreApplication::organizationName(), QCoreApplication::applicationName());
+    s.beginGroup(QStringLiteral("versionLaunch/") + versionId);
+    s.setValue(QStringLiteral("javaMode"), mode);
+    if (mode == 2) s.setValue(QStringLiteral("javaPath"), file.absoluteFilePath());
+    else s.remove(QStringLiteral("javaPath"));
+    s.sync();
+    if (s.status() != QSettings::NoError) return false;
+    emit versionJavaChanged(versionId);
+    return true;
+}
+
+QString SettingsBackend::browseVersionJava()
+{
+    // 全局的 openJavaFileDialog 会修改默认 Java 和手动列表，此处只取文件名。
+    return QFileDialog::getOpenFileName(nullptr, tr("选择 Java 可执行文件"), {},
+                                        QStringLiteral("Java (java.exe javaw.exe)"));
+}
+
+QString SettingsBackend::globalJavaForLaunch(int required) const
+{
+    if (required <= 0) return {};
+    if (required == 16) required = 17; // 保留全局兼容规则，便携安装源没有 Java 16
+    if (!m_javaPath.isEmpty() && QFileInfo(m_javaPath).isFile()
+        && VersionJava::compatible(m_javaMajor, required)) return m_javaPath;
+    return findJavaForMajorThreadSafe(required, required == 17 ? 21 : 0);
+}
+
+SettingsBackend::VersionJavaPlan SettingsBackend::versionJavaPlan(const QString& versionId,
+                                                                  int required) const
+{
+    VersionJavaPlan plan;
+    if (!isSafeVersionId(versionId) || m_gameDir.isEmpty()) return plan;
+    // 原选项 1（版本内）与新的自动模式一致。旧的手动模式没有路径时也按自动处理。
+    const int mode = versionJavaMode(versionId);
+    plan.followGlobal = mode == 3;
+    if (mode == 2) {
+        QSettings s(QCoreApplication::organizationName(), QCoreApplication::applicationName());
+        plan.selected = s.value(QStringLiteral("versionLaunch/") + versionId
+                                + QStringLiteral("/javaPath")).toString();
+    }
+    const QString root = QDir(m_gameDir).filePath(QStringLiteral("versions/") + versionId);
+    QSet<QString> seen;
+    QVector<JavaInfo> bundled;
+    auto add = [&](JavaInfo info, bool local) {
+        const QString key = javaPathKey(info.path);
+        if (seen.contains(key) || !QFileInfo(info.path).isFile()) return;
+        seen.insert(key);
+        if (!info.major) {
+            info.version = VersionJava::readVersion(info.path);
+            info.major = parseMajorVersion(info.version);
+        }
+        // 精简 JRE 可能没有 release，留到用户启动时再用 -version 确认。
+        const bool compatible = !info.major || VersionJava::compatible(info.major, required);
+        plan.choices.append(QVariantMap{
+            {QStringLiteral("path"), info.path}, {QStringLiteral("version"), info.version},
+            {QStringLiteral("bundled"), local}, {QStringLiteral("compatible"), compatible}
+        });
+        if (!compatible || plan.followGlobal) return;
+        if (!plan.selected.isEmpty()) {
+            if (key == javaPathKey(plan.selected)) plan.preferred.append(info.path);
+        } else if (local) {
+            bundled.append(info);
+        }
+    };
+    for (const auto& path : VersionJava::discover(root)) add({path}, true);
+    for (const auto& info : m_cachedJavaList) add(info, false);
+    if (!plan.selected.isEmpty() && VersionJava::isJavaExecutable(plan.selected))
+        add({plan.selected}, false);
+    std::stable_sort(bundled.begin(), bundled.end(), [](const JavaInfo& a, const JavaInfo& b) {
+        return (a.major ? a.major : INT_MAX) < (b.major ? b.major : INT_MAX);
+    });
+    for (const auto& info : bundled) plan.preferred.append(info.path);
+    return plan;
+}
+
+QString SettingsBackend::probeVersionJava(const QStringList& paths, int required)
+{
+    for (const auto& path : paths) {
+        const JavaInfo info = getJavaInfo(path);
+        if (VersionJava::compatible(info.major, required)) return info.path;
+        qCWarning(logJava) << "[Java] Version runtime unavailable or incompatible";
+    }
+    return {};
 }
 
 int SettingsBackend::versionJvmArgsMode(const QString& versionId) const
@@ -1971,6 +2063,10 @@ SettingsBackend::JavaInfo SettingsBackend::getJavaInfo(const QString& exePath, Q
         proc.waitForFinished(1000);
         // 32 位 exe 在 64 位系统上会立刻退出 / 起不来，这里给一句更可行动的原因。
         fail(tr("运行 java -version 超时或无法启动（32 位 Java 在这个系统上跑不了，也可能文件已损坏）"));
+        return info;
+    }
+    if (proc.exitStatus() != QProcess::NormalExit || proc.exitCode() != 0) {
+        fail(tr("java -version 报致命错误（安装不完整或与其他 JDK 冲突）"));
         return info;
     }
     QString output = QString::fromLocal8Bit(proc.readAllStandardError());

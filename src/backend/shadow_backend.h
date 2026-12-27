@@ -690,7 +690,8 @@ public:
     Q_INVOKABLE void setVersionMemoryManualMB(const QString& versionId, int mb);
     int resolvedMemoryMB(const QString& versionId);
 
-    // Per-version Java/launch overrides (0=follow global, 1=custom)
+    // Java: 0/旧 1 = 优先版本内，2 = 指定路径，3 = 跟随全局
+    Q_INVOKABLE QVariantMap versionJavaOptions(const QString& versionId);
     Q_INVOKABLE int versionJavaMode(const QString& versionId) const;
     Q_INVOKABLE void setVersionJavaMode(const QString& versionId, int mode);
     Q_INVOKABLE int versionJvmArgsMode(const QString& versionId) const;

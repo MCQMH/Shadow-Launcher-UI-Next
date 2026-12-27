@@ -154,7 +154,8 @@ QByteArray ZipArchive::readEntry(const QString& name, qint64 maxBytes) const
 int ZipArchive::extractPrefixTo(const QString& prefix, const QString& destDir,
                                 const std::atomic<bool>* cancelFlag,
                                 const std::function<void(int, int)>& progress,
-                                const std::function<void(const QString&, bool)>& onBeforeWrite)
+                                const std::function<void(const QString&, bool)>& onBeforeWrite,
+                                const std::function<QString(const QString&)>& rootForEntry)
 {
     if (!m_open || !m_data) {
         qCWarning(logMod) << "[zip] extractPrefixTo: 未打开压缩包";
@@ -207,13 +208,6 @@ int ZipArchive::extractPrefixTo(const QString& prefix, const QString& destDir,
         QString name = QString::fromUtf8(st.m_filename);
         name.replace(QLatin1Char('\\'), QLatin1Char('/'));
 
-        if (st.m_is_directory) {
-            const QString safeDir = sanitizeRelPath(name);
-            if (!safeDir.isEmpty())
-                targets.append({i, safeDir + QLatin1Char('/')});
-            continue;
-        }
-
         QString rel;
         if (extractAll) {
             rel = name;
@@ -227,7 +221,7 @@ int ZipArchive::extractPrefixTo(const QString& prefix, const QString& destDir,
             qCWarning(logMod) << "[zip] 跳过非法路径条目:" << name;
             continue;
         }
-        targets.append({i, rel});
+        targets.append({i, st.m_is_directory ? rel + QLatin1Char('/') : rel});
     }
 
     const int total = targets.size();
@@ -240,7 +234,8 @@ int ZipArchive::extractPrefixTo(const QString& prefix, const QString& destDir,
     for (const Target& t : targets) {
         if (cancelFlag && cancelFlag->load()) return -2;
 
-        const QString destPath = destDir + QLatin1Char('/') + t.rel;
+        const QString root = rootForEntry ? rootForEntry(t.rel) : destDir;
+        const QString destPath = root + QLatin1Char('/') + t.rel;
         if (t.rel.endsWith(QLatin1Char('/'))) {
             QDir().mkpath(destPath);
             ++done;
