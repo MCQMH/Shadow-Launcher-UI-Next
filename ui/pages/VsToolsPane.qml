@@ -36,6 +36,7 @@ Item {
     property bool cancelRequested: false
     // 删除版本要先确认：版本目录连同里面的模组/存档/配置一起删，不可撤销。
     property bool confirmingDelete: false
+    property var deletionPlan: ({ status: "invalid" })
     // 删完这个版本就不存在了，设置页必须退出（由 VersionSettingsPage 接住）
     signal requestClose()
 
@@ -377,7 +378,11 @@ Item {
                         height: 32
                         radius: 2
                         text: qsTr("删除该版本")
-                        onClicked: if (pane.b) pane.confirmingDelete = true
+                        onClicked: {
+                            if (!pane.b) return
+                            pane.deletionPlan = pane.b.checkVersionDeletion(pane.versionId)
+                            pane.confirmingDelete = true
+                        }
                     }
                 }
             }
@@ -385,9 +390,6 @@ Item {
     }
 
     // 删除版本确认弹层（与 VsSavesPane「删除存档？」同一套体例）
-    // 这条路径必须拦一道：deleteVersion 会 forceRemoveDir 整个 versions/<id>，
-    // 连里面的 mods / saves / config 一起删，还会连带删掉同前缀的加载器版本
-    // （删 "1.20.1" 会顺带删 "1.20.1-forge-47.x"），且不可撤销。
     Popup {
         id: deletePop
         parent: pane
@@ -397,6 +399,7 @@ Item {
         padding: 0
         visible: pane.confirmingDelete
         closePolicy: Popup.CloseOnEscape
+        onClosed: pane.confirmingDelete = false
         // 出现动画：淡入 + 96%→100% 归位（与全屏页入场同一套语汇，只是幅度小）。
         // **只做入场、不做退场**：退场动画会让"取消/删除"之后弹窗还挂着播完才消失，
         // 等于关个弹窗还要等动画。
@@ -418,7 +421,7 @@ Item {
             padding: 18
             spacing: 12
             Text {
-                text: qsTr("删除该版本？")
+                text: pane.deletionPlan.status === "ready" ? qsTr("删除该版本？") : qsTr("无法删除版本")
                 color: Theme.fg
                 font.family: Theme.fontFamily
                 font.pixelSize: 14
@@ -426,12 +429,44 @@ Item {
             }
             Text {
                 width: parent.width - 36
-                text: qsTr("%1\n整个版本目录会连同其中的模组、存档与配置一起删除，\n同名的加载器版本也会一并删除。这个操作不能撤销。")
-                          .arg(pane.versionId)
+                text: {
+                    switch (pane.deletionPlan.status) {
+                    case "ready":
+                        return qsTr("%1\n将删除此版本目录及其中的模组、存档与配置。此操作不能撤销。").arg(pane.versionId)
+                    case "dependent":
+                        return qsTr("以下实例仍依赖 %1，请先处理这些实例。").arg(pane.versionId)
+                    case "failed":
+                        return qsTr("无法完全删除 %1，请检查目录权限或文件占用后重试。").arg(pane.versionId)
+                    case "linked":
+                        return qsTr("%1 是目录链接，已取消删除。").arg(pane.versionId)
+                    case "missing":
+                        return qsTr("找不到版本目录 %1。").arg(pane.versionId)
+                    default:
+                        return qsTr("版本 ID 非法，已取消删除。")
+                    }
+                }
                 color: Theme.fg2
                 wrapMode: Text.Wrap
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
+            }
+            ScrollView {
+                visible: pane.deletionPlan.status === "dependent"
+                width: parent.width - 36
+                height: visible ? Math.min(dependencyNames.implicitHeight, 160) : 0
+                contentWidth: availableWidth
+                contentHeight: dependencyNames.implicitHeight
+                clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                Text {
+                    id: dependencyNames
+                    width: parent.width
+                    text: (pane.deletionPlan.dependents || []).join("\n")
+                    color: Theme.fg
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 12
+                    wrapMode: Text.WrapAnywhere
+                }
             }
             Row {
                 spacing: 8
@@ -439,19 +474,21 @@ Item {
                     kind: 1
                     height: 32
                     radius: 2
-                    text: qsTr("取消")
+                    text: pane.deletionPlan.status === "ready" ? qsTr("取消") : qsTr("关闭")
                     onClicked: pane.confirmingDelete = false
                 }
                 SButton {
                     kind: 1
                     danger: true
+                    visible: pane.deletionPlan.status === "ready"
                     height: 32
                     radius: 2
                     text: qsTr("删除")
                     onClicked: {
                         if (!pane.b) return
+                        pane.deletionPlan = pane.b.deleteVersion(pane.versionId)
+                        if (pane.deletionPlan.status !== "deleted") return
                         pane.confirmingDelete = false
-                        pane.b.deleteVersion(pane.versionId)
                         if (pane.toast) pane.toast.show(qsTr("已删除版本"))
                         // 版本已不存在：留在它的设置页没有意义，退回版本列表
                         pane.requestClose()

@@ -910,6 +910,17 @@ if(SHADOW_BUILD_MODPACK_SELFTEST)
     target_include_directories(GameFolderTest PRIVATE src)
     target_link_libraries(GameFolderTest PRIVATE Qt6::Core Qt6::Widgets Qt6::Concurrent)
 
+    # 版本删除范围、继承保护、共享资源与目录链接回归验证。
+    add_executable(VersionDeletionTest
+        tests/test_version_deletion.cpp
+        src/backend/settings_backend.cpp
+        src/core/version_isolation.cpp
+        src/core/minecraft_layout.cpp
+        src/utils/logger.cpp
+    )
+    target_include_directories(VersionDeletionTest PRIVATE src)
+    target_link_libraries(VersionDeletionTest PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
+
     # 启动自动安装 Java 组件验证（真实网络 Tuna，worker 下载/解压 + 主线程回调）
     # 用法: JavaAutoInstallTest <major>（默认 8；已缓存直接完成）
     add_executable(JavaAutoInstallTest

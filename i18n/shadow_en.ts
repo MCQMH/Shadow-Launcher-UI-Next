@@ -10612,13 +10612,46 @@ This cannot be undone.</translation>
         <translation>Delete this version?</translation>
     </message>
     <message>
-        <location filename="../ui/pages/VsToolsPane.qml" line="429"/>
+        <location filename="../ui/pages/VsToolsPane.qml" line="435"/>
         <source>%1
-整个版本目录会连同其中的模组、存档与配置一起删除，
-同名的加载器版本也会一并删除。这个操作不能撤销。</source>
+将删除此版本目录及其中的模组、存档与配置。此操作不能撤销。</source>
         <translation>%1
-The entire version directory is deleted along with its mods, worlds and settings,
-and any loader version of the same name goes with it. This cannot be undone.</translation>
+The directory of this version, including its mods, worlds and settings, will be deleted. This cannot be undone.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="425"/>
+        <source>无法删除版本</source>
+        <translation>Unable to delete version</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="437"/>
+        <source>以下实例仍依赖 %1，请先处理这些实例。</source>
+        <translation>The following instances still depend on %1. Handle these instances first.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="439"/>
+        <source>无法完全删除 %1，请检查目录权限或文件占用后重试。</source>
+        <translation>Could not completely delete %1. Check directory permissions or files in use, then try again.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="441"/>
+        <source>%1 是目录链接，已取消删除。</source>
+        <translation>%1 is a directory link. Deletion was cancelled.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="443"/>
+        <source>找不到版本目录 %1。</source>
+        <translation>Version directory %1 was not found.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="445"/>
+        <source>版本 ID 非法，已取消删除。</source>
+        <translation>The version ID is invalid. Deletion was cancelled.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="481"/>
+        <source>关闭</source>
+        <translation>Close</translation>
     </message>
     <message>
         <location filename="../ui/pages/VsToolsPane.qml" line="450"/>
