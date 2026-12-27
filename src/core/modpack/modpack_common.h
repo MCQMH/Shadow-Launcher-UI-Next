@@ -16,6 +16,9 @@
 
 namespace ShadowLauncher {
 
+// CurseForge 指纹仅用于索引候选，命中后还要核对文件摘要。
+quint32 cfMurmurHash2(const QByteArray& raw);
+
 // ── 整合包来源格式 ──
 enum class ModpackFormat {
     Unknown = 0,

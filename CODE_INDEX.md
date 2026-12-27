@@ -119,6 +119,7 @@ tools/                    一次性脚本（抓数据/出图/验证），不属�
 | `src/backend/java_backend.cpp` | Adoptium 镜像目录列表 + Java 下载/安装转发 | ensureVersionsLoaded,installJavaRuntime,installJavaForLaunch |
 | `src/backend/java_backend.h` | JavaBackend 声明与 QML 属性/信号契约 |  |
 | `src/backend/launch_backend.cpp` | 启动状态机：七步预检、内存建议、崩溃分析 | runNextCheck,getAutoMemoryForVersion,runCrashAnalysis |
+| `src/backend/mod_update_backend.{h,cpp}` | Mod 更新任务、选中项校验和实例保护 | check, apply, cancel |
 | `src/backend/launch_backend.h` | 启动流程：阶段管线、Java 自动装、崩溃分析接口 | LaunchBackend::launch, launchStepRows, exportLaunchScript |
 | `src/backend/minecraft_folder_backend.cpp` | 外部 .minecraft 探测与游戏文件夹注册表实现 | probe, setActiveFolder, refreshFolders |
 | `src/backend/minecraft_folder_backend.h` | 外部 .minecraft 选择/识别与多文件夹注册表接口 | MinecraftFolderBackend, probeMinecraftFolder, folders |
@@ -166,6 +167,7 @@ tools/                    一次性脚本（抓数据/出图/验证），不属�
 | `src/core/loader_events.h` | 安装器事件到步骤 key 的映射（单一来源） | forLoader |
 | `src/core/loader_plan.h` | 加载器安装步骤计划：key、权重、显隐 | LoaderPlan::make |
 | `src/core/local_mod_manager.cpp` | 本地 mod/资源包/光影包扫描与启停 | scanMods, setModEnabled, scanResourcePacks |
+| `src/core/mod_updates.{h,cpp}` | Modrinth 与 CurseForge 更新匹配、校验、备份和替换 | check, prepare, commit |
 | `src/core/local_mod_manager.h` | 本地 Mod/资源包/光影包扫描与启停接口 | scanMods, scanShaderPacks, setAllModsEnabled |
 | `src/core/logger.cpp` | 日志单例实现（按日期文件 + 控制台镜像） | init, info, writeLog |
 | `src/core/logger.h` | Logger 静态接口声明 | Logger::info, warn, error, init |
@@ -321,6 +323,7 @@ tools/                    一次性脚本（抓数据/出图/验证），不属�
 | `ui/pages/VsLaunchPane.qml` | 版本设置·启动配置：Java/GC/优先级/参数/命令的版本级覆盖 | switchMode(), load(), setVersionJvmArgs() |
 | `ui/pages/VsMemoryPane.qml` | 版本设置·内存：跟随全局/自动/自定义三档 + 系统内存条 | setMode(), versionMemoryMode(), resolvedMemoryMB() |
 | `ui/pages/VsModsPane.qml` | 版本设置·Mod 管理：搜索、启停、批量、导入、虚拟列表 | reload(), bulk(), setModEnabled() |
+| `ui/pages/ModUpdatesDialog.qml` | Mod 更新预览、勾选和批量安装 | start(), toggle(), selectAll() |
 | `ui/pages/VsOverviewPane.qml` | 版本设置·概览：加载器/游戏版本/内容计数 kv 单列 | refreshCounts(), requestPane() |
 | `ui/pages/VsPacksPane.qml` | 版本设置·资源包：搜索、导入、删除（二次确认） | reload(), importResourcePack(), deleteResourcePack() |
 | `ui/pages/VsPlaceholderPane.qml` | 版本设置分区占位：尚未施工的分区只显示「待施工」 | title, versionId |
@@ -382,6 +385,7 @@ tools/                    一次性脚本（抓数据/出图/验证），不属�
 | `tests/test_java_autoinstall.cpp` | Java 自动安装异步流程测试 | main |
 | `tests/test_java_cancel.cpp` | Java 自动安装取消与清理测试 | main |
 | `tests/test_java_rules.cpp` | MC 版本到 Java 需求规则快照 | main |
+| `tests/test_mod_updates.cpp` | 已安装 Mod 的更新匹配和替换失败恢复测试 | ModUpdatesTest |
 | `tests/test_java_scan.cpp` | 系统 Java 扫描（含 MC runtime）测试 | main |
 | `tests/test_jingwei_retry.cpp` | 精卫补位重试回归测试 | testEngineRetry, testTaskLayerRetryVisibility |
 | `tests/test_launch_detail.cpp` | 启动参数细节（GC/全屏/进服/JVM）测试 | main |

@@ -13,6 +13,7 @@ Item {
     signal busyChanged(bool busy)
 
     readonly property var b: (typeof backend !== "undefined") ? backend : null
+    readonly property var updates: b ? b.modUpdates : null
     property var allMods: []
     property string query: ""
     property string pendingDelete: ""   // 待删除的 Mod 文件名（删除确认弹层用）
@@ -75,6 +76,18 @@ Item {
         }
     }
 
+    ModUpdatesDialog {
+        id: updatesDialog
+        parent: pane
+        service: pane.updates
+        versionId: pane.versionId
+        mods: pane.allMods
+    }
+    Connections {
+        target: pane.updates
+        function onFilesChanged(id) { if (id === pane.versionId) pane.reload(true) }
+    }
+
     Column {
         anchors.fill: parent
         anchors.leftMargin: 28
@@ -83,20 +96,25 @@ Item {
         spacing: 12
 
         Item {
+            id: toolbar
             width: parent.width
-            height: 36
+            readonly property bool wrap: width < tools.implicitWidth + actions.implicitWidth + 12
+            height: wrap ? 80 : 36
             Row {
+                id: tools
                 anchors.left: parent.left
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.top: parent.top
                 spacing: 8
                 SField {
-                    width: 250
+                    width: Math.min(218, Math.max(120, toolbar.width - info.width - 242))
                     height: 36
                     label: qsTr("搜索 Mod")
                     onEdited: (v) => pane.query = v
                 }
                 Text {
+                    id: info
                     anchors.verticalCenter: parent.verticalCenter
+                    visible: toolbar.width > 505
                     text: qsTr("%1 个 · 启用 %2").arg(pane.allMods.length).arg(pane.enabledCount)
                     color: Theme.fg3
                     font.family: Theme.fontFamily
@@ -123,9 +141,19 @@ Item {
                 }
             }
             Row {
+                id: actions
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
+                y: toolbar.wrap ? 44 : 2
                 spacing: 8
+                SButton {
+                    objectName: "checkModUpdates"
+                    kind: 1
+                    radius: 2
+                    height: 32
+                    text: qsTr("检查更新")
+                    dimmed: !pane.updates || pane.loading || (pane.updates.busy && pane.updates.versionId !== pane.versionId)
+                    onClicked: updatesDialog.start()
+                }
                 SButton {
                     kind: 1
                     height: 32
@@ -157,7 +185,7 @@ Item {
         ListView {
             id: modList
             width: parent.width
-            height: parent.height - 48
+            height: Math.max(0, parent.height - toolbar.height - 12)
             clip: true
             model: pane.shown
             spacing: 8

@@ -81,6 +81,8 @@ set(SOURCES
     src/core/mod_loader_installer.cpp
     src/core/java_runtime_installer.cpp
     src/core/local_mod_manager.cpp
+    src/core/mod_updates.cpp
+    src/backend/mod_update_backend.cpp
     src/core/modpack_importer.cpp
     src/core/modpack/modpack_common.cpp
     src/core/modpack/zip_archive.cpp
@@ -139,6 +141,8 @@ set(HEADERS
     src/core/geoip_service.h
     src/core/mod_manager.h
     src/core/local_mod_manager.h
+    src/core/mod_updates.h
+    src/backend/mod_update_backend.h
     src/core/modpack_importer.h
     src/core/modpack/modpack_common.h
     src/core/modpack/zip_archive.h
@@ -275,6 +279,7 @@ set_source_files_properties(ui/controls/SSlider.qml PROPERTIES QT_RESOURCE_ALIAS
 set_source_files_properties(ui/pages/VsMemoryPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/VsMemoryPane.qml)
 set_source_files_properties(ui/pages/VsToolsPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/VsToolsPane.qml)
 set_source_files_properties(ui/pages/VsModsPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/VsModsPane.qml)
+set_source_files_properties(ui/pages/ModUpdatesDialog.qml PROPERTIES QT_RESOURCE_ALIAS pages/ModUpdatesDialog.qml)
 set_source_files_properties(ui/pages/VsPacksPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/VsPacksPane.qml)
 set_source_files_properties(ui/pages/VsSavesPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/VsSavesPane.qml)
 set_source_files_properties(ui/pages/VsExportPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/VsExportPane.qml)
@@ -351,6 +356,7 @@ qt_add_qml_module(ShadowLauncher
         ui/pages/VsMemoryPane.qml
         ui/pages/VsToolsPane.qml
         ui/pages/VsModsPane.qml
+        ui/pages/ModUpdatesDialog.qml
         ui/pages/VsPacksPane.qml
   ui/pages/VsSavesPane.qml
   ui/pages/VsExportPane.qml
@@ -710,6 +716,17 @@ endif()
 option(SHADOW_BUILD_MODPACK_SELFTEST "Build modpack self-test executable" OFF)
 
 if(SHADOW_BUILD_MODPACK_SELFTEST)
+    add_executable(ModUpdatesTest
+        tests/test_mod_updates.cpp
+        src/core/mod_updates.cpp
+        src/core/modpack/modpack_common.cpp
+        src/core/modpack/zip_archive.cpp
+        src/utils/logger.cpp
+        thirdparty/miniz/miniz.c
+    )
+    target_include_directories(ModUpdatesTest PRIVATE src thirdparty/miniz)
+    target_link_libraries(ModUpdatesTest PRIVATE Qt6::Core Qt6::Network)
+
     add_executable(ModpackSelfTest
         tests/test_modpack.cpp
         tests/test_zip_helper.cpp

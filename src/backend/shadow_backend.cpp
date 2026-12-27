@@ -21,6 +21,8 @@
 #include "../core/modpack/modpack_common.h"
 #include "../core/modpack/modpack_exporter.h"
 #include "../core/local_mod_manager.h"
+#include "../core/cf_api.h"
+#include "mod_update_backend.h"
 #include "../multiplayer/multiplayer_manager.h"
 #include "../multiplayer/relay_crypto.h"
 #include "../utils/secure_wipe.h"
@@ -313,6 +315,26 @@ ShadowBackend::ShadowBackend(QObject* parent)
     m_localMods = new LocalModManager(this);
     m_modpackImporter = new ModpackImporter(this);
     m_modpackExporter = new ModpackExporter(this);
+    m_modUpdates = new ModUpdateBackend([this](const QString& id) {
+        ModUpdates::Context ctx;
+        if (!VersionBackend::isValidVersionName(id)) return ctx;
+        for (const auto& item : std::as_const(m_versionDetails)) {
+            const auto version = item.toMap();
+            if (version.value("id").toString() != id) continue;
+            ctx.mc = version.value("mcVersion").toString();
+            ctx.loader = version.value("loaderType").toString().toLower();
+            ctx.cfLoader = CfApi::loaderTypeFor(ctx.loader);
+            ctx.dir = m_localMods->modsDir(id);
+            ctx.shared = QDir(ctx.dir) == QDir(m_localMods->modsDir({}));
+            ctx.inUse = isLaunching() || modpackBusy();
+            for (const auto& game : m_launch->runningGames()) {
+                const auto other = game.toMap().value("version").toString();
+                if (QDir(m_localMods->modsDir(other)) == QDir(ctx.dir)) ctx.inUse = true;
+            }
+            break;
+        }
+        return ctx;
+    }, [this] { return static_cast<ModpackExporter*>(m_modpackExporter)->curseForgeApiKey(); }, this);
     {
         auto* exporter = qobject_cast<ModpackExporter*>(m_modpackExporter);
         if (exporter)
