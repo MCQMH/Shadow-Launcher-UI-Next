@@ -996,7 +996,7 @@ ShadowBackend::ShadowBackend(QObject* parent)
                     if (success) {
                         qCInfo(logApp) << QStringLiteral("[整合包] 下载完成，自动导入: %1").arg(pack->zipPath);
                         // 保留确认时指定的版本名，导入器负责最终重名处理及图标传递。
-                        importer->startImport(filePath, pack->versionName, false, pack->iconUrl);
+                        importer->startImportInteractive(filePath, pack->versionName, pack->iconUrl);
                     }
                     m_packDownload.reset();
                     emit modpackBusyChanged();

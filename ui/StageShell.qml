@@ -33,6 +33,18 @@ Item {
     readonly property string dropVersionId: (root.b && root.b.selectedVersion) ? root.b.selectedVersion : ""
     readonly property var dropImporter: (root.b && root.b.modpackImporter) ? root.b.modpackImporter : null
 
+    function showModpackProgress() {
+        root.versionsOpen = false
+        root.accountOpen = false
+        root.resDetailOpen = false
+        root.settingsOpen = false
+        root.prefsOpen = false
+        root.progressOpen = true
+        root.downloadOpen = false
+        root.multiplayerOpen = false
+        sideBar.currentKey = "progress"
+    }
+
     // ── 整合包开始导入 → 自动切到下载进度页 ──
     // 覆盖全部入口：全局拖入、版本页选文件、下载页安装。
     // 旧行为：拖入只弹一句「已导入 1 个文件」且不跳页（实际只是刚开始导），
@@ -46,15 +58,16 @@ Item {
             // 版本页开着时侧栏是收起的 → 从版本页导入时
             // 只设 progressOpen 而不关版本页，就会出现「左侧菜单直接消失、
             // 进度页又被版本页盖住，用户无法退出」(*实测反馈*)。
-            root.versionsOpen = false
-            root.accountOpen = false
-            root.resDetailOpen = false
-            root.settingsOpen = false
-            root.prefsOpen = false
-            root.progressOpen = true
-            root.downloadOpen = false
-            root.multiplayerOpen = false
-            sideBar.currentKey = "progress"
+            root.showModpackProgress()
+        }
+        function onComponentSelectionChanged() {
+            var selection = root.dropImporter ? root.dropImporter.componentSelection : null
+            if (!selection || !selection.token || progressPage.visible) return
+            var token = selection.token
+            toastHost.add(qsTr("整合包等待选择可选组件，点击查看"), 6000, "info", function() {
+                if (root.dropImporter && root.dropImporter.componentSelection.token === token)
+                    root.showModpackProgress()
+            })
         }
     }
     // 版本设置页当前所在分区（mods / shaders / packs / saves / ...），由 settingsPage 同步
@@ -189,7 +202,7 @@ Item {
                     continue
                 }
                 if (root.dropImporter) {
-                    root.dropImporter.startImport(root.localizeDropPath(u), "", false, "")
+                    root.dropImporter.startImportInteractive(root.localizeDropPath(u), "", "")
                     // 导入刚开始，必须把用户带到进度页。
                     // 旧实现只把 doneCount++，最后弹「已导入 N 个文件」
                     // —— 既不跳页，措辞还像已经导完（实际只是刚开始）。

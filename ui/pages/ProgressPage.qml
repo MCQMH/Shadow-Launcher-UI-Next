@@ -19,6 +19,27 @@ Item {
         return pct + "%" + (d.speed > 0 ? (" · " + page.fmtSpeed(d.speed)) : "")
     }
     readonly property var b: (typeof backend !== "undefined") ? backend : null
+    readonly property var importer: b ? b.modpackImporter : null
+    readonly property var componentSelection: importer ? importer.componentSelection : ({})
+    function syncComponentSelection() {
+        if (!componentDialog) return
+        if (page.visible && page.componentSelection && page.componentSelection.token) {
+            if (!componentDialog.visible) componentDialog.open()
+        } else if (componentDialog.visible) {
+            componentDialog.close()
+        }
+    }
+    onVisibleChanged: page.syncComponentSelection()
+    onComponentSelectionChanged: page.syncComponentSelection()
+    ModpackComponentsDialog {
+        id: componentDialog
+        parent: page
+        selection: page.componentSelection || ({})
+        onConfirmed: (token, indexes) => {
+            if (page.importer) page.importer.confirmComponentSelection(token, indexes)
+        }
+        onCancelled: if (page.importer) page.importer.cancelImport()
+    }
     // 窗口宽度而非自身宽度：侧栏收起/展开时自身宽度会变，用它判断会在动画最后一帧
     // 突然从宽布局切到窄布局（用户看到的「最后一刻震动卡一下」）
     readonly property bool narrow: (Window.window ? Window.window.width : width) < 900
@@ -554,7 +575,7 @@ Item {
                             font.weight: Font.DemiBold
                         }
                         Text {
-                            text: tcard.isFailed ? qsTr("部分失败") : tcard.ph
+                            text: tcard.ph || (tcard.isFailed ? qsTr("部分失败") : "")
                             color: tcard.isFailed ? Theme.dangerText : Theme.fg3
                             font.family: Theme.fontFamily
                             font.pixelSize: 11
@@ -745,6 +766,14 @@ Item {
                         text: qsTr("重试")
                         onClicked: if (page.b && page.b.retryVersionInstall)
                                        page.b.retryVersionInstall(tcard.cardIid)
+                    }
+                    SButton {
+                        visible: page.componentSelection && page.componentSelection.cardId === tcard.cardIid
+                        kind: 0
+                        height: 30
+                        radius: 2
+                        text: qsTr("选择组件")
+                        onClicked: page.syncComponentSelection()
                     }
                     SButton {
                         visible: tcard.cardCanCancel && !tcard.isFailed

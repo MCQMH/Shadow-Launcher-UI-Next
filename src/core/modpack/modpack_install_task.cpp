@@ -164,14 +164,18 @@ void ModpackInstallTask::configure(VersionBackend* vb, VersionIsolation* iso,
 
 // ── 启动 ──
 
-void ModpackInstallTask::start(const QString& zipPath, const QString& versionName, bool includeOptional, const QString& iconUrl)
+void ModpackInstallTask::start(const QString& zipPath, const QString& versionName, bool includeOptional,
+                               const QString& iconUrl, bool promptOptional)
 {
     if (m_busy) return;
     // 任务复用：先重置 phase（2026-08-05）——否则上次失败残留 Error/Done 时，
     // 下面 isInstalling 命中再调 fail() 会被 fail() 的 phase 守卫静默吞掉（无日志无动作）
     m_phase = Phase::Idle;
-    if (m_vb->isInstalling()) {
-        fail(tr("已有版本安装任务正在进行，请等待完成后再导入整合包"));
+    if (!m_vb || m_vb->isInstalling()) {
+        const QString error = tr("已有版本安装任务正在进行，请等待完成后再导入整合包");
+        m_phase = Phase::Error;
+        emit progressChanged(0.0, error, {});
+        emit finished(false, {}, error);
         return;
     }
 
@@ -181,8 +185,11 @@ void ModpackInstallTask::start(const QString& zipPath, const QString& versionNam
     m_phase = Phase::Idle;   // ⚠ 必须重置：任务对象复用，上次导入结束时为 Done，不重置会卡死在 tryFinalize 守卫
     m_packIcon = iconUrl;    // ⚠ 必须重置：上次导入的图标会残留到本次导入卡片/标记
     m_zipPath = zipPath;
+    m_startGameDir = QDir::cleanPath(m_gameDir);
     m_userVersionName = versionName;
     m_includeOptional = includeOptional;
+    m_promptOptional = promptOptional;
+    m_selectedOptionalIndexes.clear();
     m_meta = ModpackMeta{};
     m_targetName.clear();
     m_versionDir.clear();
@@ -228,16 +235,14 @@ void ModpackInstallTask::start(const QString& zipPath, const QString& versionNam
 
 void ModpackInstallTask::runParse()
 {
+    m_phase = Phase::Parse;
     setStep(tr("解析整合包"));
     setCardStep(0, QStringLiteral("active"), 0);
     setProgress(kParseWeight * 0.2, tr("正在识别整合包格式…"), QFileInfo(m_zipPath).fileName());
 
     const quint64 epoch = m_epoch;
     const QString zipPath = m_zipPath;
-    const QString userVersionName = m_userVersionName;
-    const QString packIcon = m_packIcon;
-
-    QtConcurrent::run([this, epoch, zipPath, userVersionName, packIcon]() {
+    QtConcurrent::run([this, epoch, zipPath]() {
         bool ok = false;
         QString error;
         // 工作线程只写局部对象：旧实现在工作线程直接写 m_meta/m_targetName/m_versionDir，
@@ -252,49 +257,132 @@ void ModpackInstallTask::runParse()
             ok = true;
         }
 
-        QMetaObject::invokeMethod(this, [this, ok, error, meta, epoch, userVersionName, packIcon]() {
-            if (epoch != m_epoch) return;   // 旧任务迟到回调
+        QMetaObject::invokeMethod(this, [this, ok, error, meta, epoch]() {
+            if (epoch != m_epoch || !m_busy) return;   // 旧任务迟到回调
+            if (m_cancel) { finishCancelled(); return; }
             if (!ok) {
                 onParsed(false, error);
                 return;
             }
             m_meta = meta;
-            // 目标版本名：用户指定优先（下载 tab 输入），否则自动生成（净化 + 查重）
-            const QString base = userVersionName.isEmpty()
-                ? sanitizeVersionName(m_meta.name + QLatin1Char('-') + m_meta.versionId)
-                : (VersionBackend::isValidVersionName(userVersionName)
-                    ? userVersionName : sanitizeVersionName(userVersionName));
-            m_targetName = findFreeVersionName(base);
-            m_versionDir = m_gameDir + QStringLiteral("/versions/") + m_targetName;
-            m_versionDirCreated = !QDir(m_versionDir).exists();
-
-            // 整合包标记：版本目录一确定就尽早写入（而非等 completeImport），
-            // 避免导入中途失败/卡死留下的版本目录识别不到 → 版本选择误走加载器图标
-            QDir().mkpath(m_versionDir);
-            {
-                QFile marker(m_versionDir + QStringLiteral("/.shadow_modpack"));
-                if (marker.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-                    QJsonObject mo;
-                    mo[QStringLiteral("name")] = m_meta.name;
-                    mo[QStringLiteral("icon")] = packIcon;
-                    marker.write(QJsonDocument(mo).toJson());
-                    marker.close();
-                }
-            }
-            if (m_iso && m_iso->isForeignFolder())
-                m_iso->markForeignIsolated(m_targetName);
-            if (!packIcon.isEmpty()) {
-                QMetaObject::invokeMethod(this, &ModpackInstallTask::downloadPackIconToVersionDir,
-                                          Qt::QueuedConnection);
-            }
-            if (m_iso) {
-                m_resourceDir = m_iso->getVersionGameDir(m_targetName);
-            }
-            if (m_resourceDir.isEmpty()) m_resourceDir = m_versionDir;
-            QDir().mkpath(m_resourceDir);
-            onParsed(true, error);
+            prepareComponentSelection();
         }, Qt::QueuedConnection);
     });
+}
+
+void ModpackInstallTask::prepareComponentSelection()
+{
+    bool hasOptional = false;
+    for (const auto& file : m_meta.files) {
+        if (file.required) continue;
+        hasOptional = true;
+        if (m_includeOptional) m_selectedOptionalIndexes.insert(file.index);
+    }
+    if (!m_promptOptional || !hasOptional) {
+        beginInstall();
+        return;
+    }
+    // 此时尚未创建实例目录，取消选择只会结束任务，下载的压缩包保留。
+    m_phase = Phase::PrepareSelection;
+    setStep(tr("读取整合包组件"));
+    setProgress(kParseWeight * 0.5, tr("正在读取组件信息…"), {});
+    if (m_vb) m_vb->updateTaskCard(m_cardId, m_progress, m_statusText, false, {}, 0, true,
+                                    tr("导入整合包：%1").arg(m_meta.name));
+    m_downloader->setFiles(&m_meta.files);
+    // 每轮 runDownload 会清理旧下载信号，因此选择阶段按本次任务重新接线。
+    connect(m_downloader, &ModpackDownloader::selectionMetadataReady,
+            this, &ModpackInstallTask::onSelectionMetadataReady, Qt::UniqueConnection);
+    m_downloader->prepareSelectionMetadata();
+}
+
+void ModpackInstallTask::onSelectionMetadataReady()
+{
+    if (!m_busy || m_cancel || m_phase != Phase::PrepareSelection) return;
+    m_phase = Phase::AwaitSelection;
+    setStep(tr("等待选择可选组件"));
+    setProgress(kParseWeight * 0.8, tr("等待选择可选组件"), QString());
+    emit componentSelectionChanged();
+}
+
+QVariantMap ModpackInstallTask::componentSelection() const
+{
+    if (!m_busy || m_phase != Phase::AwaitSelection) return {};
+    QVariantList required, optional;
+    for (const auto& file : m_meta.files) {
+        QString name = file.displayName.isEmpty() ? file.fileName : file.displayName;
+        if (name.isEmpty()) name = QStringLiteral("CF: %1/%2").arg(file.projectId).arg(file.fileId);
+        QString category = file.category;
+        if (category.isEmpty() && file.source == QLatin1String("modrinth"))
+            category = file.relPath.section(QLatin1Char('/'), 0, 0);
+        QVariantMap item{{QStringLiteral("index"), file.index}, {QStringLiteral("name"), name},
+                         {QStringLiteral("fileName"), file.fileName}, {QStringLiteral("category"), category},
+                         {QStringLiteral("size"), file.size},
+                         {QStringLiteral("metadataMissing"), file.fileName.isEmpty()}};
+        (file.required ? required : optional).append(item);
+    }
+    return {{QStringLiteral("token"), QString::number(m_epoch)},
+            {QStringLiteral("cardId"), m_cardId}, {QStringLiteral("name"), m_meta.name},
+            {QStringLiteral("version"), m_meta.versionId}, {QStringLiteral("required"), required},
+            {QStringLiteral("optional"), optional}};
+}
+
+bool ModpackInstallTask::confirmComponentSelection(const QString& token, const QVariantList& selectedIndexes)
+{
+    if (!m_busy || m_cancel || m_phase != Phase::AwaitSelection || token != QString::number(m_epoch)) return false;
+    QSet<int> permitted;
+    for (const auto& file : m_meta.files)
+        if (!file.required) permitted.insert(file.index);
+    QSet<int> selected;
+    for (const QVariant& value : selectedIndexes) {
+        bool ok = false;
+        const int index = value.toInt(&ok);
+        if (!ok || !permitted.contains(index)) return false;
+        selected.insert(index);
+    }
+    m_selectedOptionalIndexes = selected;
+    beginInstall();
+    return true;
+}
+
+void ModpackInstallTask::beginInstall()
+{
+    const bool wasSelecting = m_phase == Phase::AwaitSelection;
+    m_phase = Phase::Extract;
+    if (wasSelecting) emit componentSelectionChanged();
+    if (m_cancel) { finishCancelled(); return; }
+    if (QDir::cleanPath(m_gameDir) != m_startGameDir) {
+        fail(tr("游戏文件夹已切换，请重新导入整合包"));
+        return;
+    }
+    if (!m_vb || m_vb->isInstalling()) {
+        fail(tr("已有版本安装任务正在进行，请等待完成后再导入整合包"));
+        return;
+    }
+    const QString base = m_userVersionName.isEmpty()
+        ? sanitizeVersionName(m_meta.name + QLatin1Char('-') + m_meta.versionId)
+        : (VersionBackend::isValidVersionName(m_userVersionName)
+            ? m_userVersionName : sanitizeVersionName(m_userVersionName));
+    const QDir versionsDir(m_gameDir + QStringLiteral("/versions"));
+    m_targetName = findFreeVersionName(base);
+    m_versionDir = versionsDir.absoluteFilePath(m_targetName);
+    if (!QDir().mkpath(versionsDir.absolutePath()) || !versionsDir.mkdir(m_targetName)) {
+        fail(tr("无法创建整合包版本目录"));
+        return;
+    }
+    m_versionDirCreated = true;
+    QFile marker(m_versionDir + QStringLiteral("/.shadow_modpack"));
+    if (marker.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        const QJsonObject info{{QStringLiteral("name"), m_meta.name}, {QStringLiteral("icon"), m_packIcon}};
+        marker.write(QJsonDocument(info).toJson());
+        marker.close();
+    }
+    if (m_iso && m_iso->isForeignFolder()) m_iso->markForeignIsolated(m_targetName);
+    if (!m_packIcon.isEmpty())
+        QMetaObject::invokeMethod(this, &ModpackInstallTask::downloadPackIconToVersionDir, Qt::QueuedConnection);
+    m_resourceDir = m_iso ? m_iso->getVersionGameDir(m_targetName) : m_versionDir;
+    if (m_resourceDir.isEmpty()) m_resourceDir = m_versionDir;
+    QDir().mkpath(m_resourceDir);
+    onParsed(true, {});
 }
 
 void ModpackInstallTask::onParsed(bool ok, const QString& error)
@@ -598,7 +686,7 @@ void ModpackInstallTask::runDownload()
         // 新建文件登记回滚：任务失败/取消时清理，共享目录模式不残留
         registerCreatedFile(savePath);
     });
-    m_downloader->start(m_includeOptional);
+    m_downloader->start(m_selectedOptionalIndexes);
     refreshCardMods();   // 初始模组明细（含可选文件 skipped 标记）
     m_attachSyncTimer->start();
 
@@ -1244,6 +1332,11 @@ void ModpackInstallTask::cancel()
 {
     if (!m_busy || m_cancel) return;
     m_cancel = true;
+    if (m_phase == Phase::PrepareSelection || m_phase == Phase::AwaitSelection) {
+        m_downloader->cancelSelectionMetadata();
+        finishCancelled();
+        return;
+    }
 
     const bool dlRunning = m_downloader->isRunning();
     const bool mcRunning = m_installingMc && m_vb;
@@ -1405,14 +1498,16 @@ bool ModpackInstallTask::retryFailedModFiles()
     emit logLine(tr("↻ 补下失败项：%1 个文件").arg(retryCount));
     emit stepChanged(tr("正在下载模组"));
     m_attachSyncTimer->start();
-    m_downloader->start(m_includeOptional, /*resumeFailedOnly*/ true);
+    m_downloader->start(m_selectedOptionalIndexes, /*resumeFailedOnly*/ true);
     return true;
 }
 
 void ModpackInstallTask::finishCancelled()
 {
     if (!m_busy) return;
+    const bool wasSelecting = m_phase == Phase::AwaitSelection;
     m_phase = Phase::Cancelled;
+    if (wasSelecting) emit componentSelectionChanged();
 
     // 取消收尾后清扫遗留的 %TEMP%/shadow-merged-*（实测：取消一次会留下 ~670MB 的
     // 合并安装暂存目录，旧实现只把它甩给"下次启动"清理）。

@@ -29,6 +29,8 @@ class VersionIsolation;
 class ModpackImporter : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool busy READ isBusy NOTIFY busyChanged)
+    Q_PROPERTY(bool cancelled READ wasCancelled NOTIFY busyChanged)
+    Q_PROPERTY(QVariantMap componentSelection READ componentSelection NOTIFY componentSelectionChanged)
     Q_PROPERTY(QString statusText READ statusText NOTIFY progressChanged)
     Q_PROPERTY(qreal progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString currentFile READ currentFile NOTIFY progressChanged)
@@ -62,6 +64,8 @@ public:
 
     // ── Properties ──
     bool isBusy() const;
+    bool wasCancelled() const;
+    QVariantMap componentSelection() const;
     QString statusText() const;
     qreal progress() const;
     QString currentFile() const;
@@ -77,6 +81,9 @@ public:
     /// iconUrl：整合包图标 URL（下载 tab 传入）；空则无图标（卡片/版本选择用占位）
     Q_INVOKABLE void startImport(const QString& zipFilePath, const QString& versionName = {},
                                  bool includeOptional = false, const QString& iconUrl = {});
+    Q_INVOKABLE void startImportInteractive(const QString& zipFilePath, const QString& versionName = {},
+                                            const QString& iconUrl = {});
+    Q_INVOKABLE bool confirmComponentSelection(const QString& token, const QVariantList& selectedIndexes);
     Q_INVOKABLE void cancelImport();
     Q_INVOKABLE void dismissResult();  // Called from QML after user dismisses success
     /// 加载器失败后手动重试（MC+模组已保留，只重跑加载器）
@@ -103,6 +110,7 @@ public:
 
 signals:
     void busyChanged();
+    void componentSelectionChanged();
     void progressChanged();
     void hasResultChanged();
     void modListChanged();
@@ -114,6 +122,8 @@ signals:
     void importFinished(bool success, const QString& versionName, const QString& error);
 
 private:
+    void startImportImpl(const QString& zipFilePath, const QString& versionName, bool includeOptional,
+                         const QString& iconUrl, bool promptOptional);
     void loadApiKeyFromConfig();
     void updateFromTask();
     void clearResult();
