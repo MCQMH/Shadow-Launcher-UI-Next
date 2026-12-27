@@ -1245,6 +1245,13 @@ void ModManager::fetchModVersions(const QStringList& slugs)
             fetchViaSinan(url.toString(), true,
                 [this, slug, i, results, processOne](int status, const QByteArray& data) {
                     QJsonDocument doc = QJsonDocument::fromJson(data);
+                    if (status != 200 || !doc.isArray()) {
+                        emit modVersionsFailed(slug, status != 200
+                            ? tr("获取版本失败: HTTP %1").arg(status)
+                            : tr("版本列表响应无效"));
+                        processOne();
+                        return;
+                    }
                     QJsonArray verObjs = doc.array();
 
                     // Build detailMap keyed by "gameVersion|loader|versionNumber" so that
@@ -1344,7 +1351,7 @@ void ModManager::fetchModVersions(const QStringList& slugs)
                     watcher->setFuture(buildFuture);
                 },
                 [this, slug, processOne](const QString& err) {
-                    Q_UNUSED(err); Q_UNUSED(slug);
+                    emit modVersionsFailed(slug, err);
                     processOne();
                 }
             );

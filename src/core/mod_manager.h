@@ -208,6 +208,7 @@ signals:
     // Mod & Shader version detail signals
     void modVersionsLoaded(const QVariantMap& slugToVersions);
     void modVersionsPartial(const QString& slug, const QStringList& versions, const QVariantMap& details);
+    void modVersionsFailed(const QString& slug, const QString& error);
     void modVersionsProgress(int done, int total);
 
     // Mod file download (user-chosen save path)

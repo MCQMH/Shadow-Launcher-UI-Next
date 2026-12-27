@@ -1952,6 +1952,10 @@
         <translation>%1 個載入器 · 該組合 %2 個版本</translation>
     </message>
     <message>
+        <source>该版本 %1 个文件</source>
+        <translation>該版本 %1 個檔案</translation>
+    </message>
+    <message>
         <location filename="../ui/pages/ResourceDetailPage.qml" line="1024"/>
         <source>可下载版本</source>
         <translation>可下載版本</translation>
@@ -5072,7 +5076,11 @@
     <message>
         <location filename="../src/core/mod_manager.cpp" line="300"/>
         <source>获取版本失败: HTTP %1</source>
-        <translation type="unfinished"></translation>
+        <translation>取得版本失敗：HTTP %1</translation>
+    </message>
+    <message>
+        <source>版本列表响应无效</source>
+        <translation>版本清單回應無效</translation>
     </message>
     <message>
         <location filename="../src/core/mod_manager.cpp" line="327"/>
