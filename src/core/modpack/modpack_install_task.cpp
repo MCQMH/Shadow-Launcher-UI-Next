@@ -261,7 +261,8 @@ void ModpackInstallTask::runParse()
             // 目标版本名：用户指定优先（下载 tab 输入），否则自动生成（净化 + 查重）
             const QString base = userVersionName.isEmpty()
                 ? sanitizeVersionName(m_meta.name + QLatin1Char('-') + m_meta.versionId)
-                : sanitizeVersionName(userVersionName);
+                : (VersionBackend::isValidVersionName(userVersionName)
+                    ? userVersionName : sanitizeVersionName(userVersionName));
             m_targetName = findFreeVersionName(base);
             m_versionDir = m_gameDir + QStringLiteral("/versions/") + m_targetName;
             m_versionDirCreated = !QDir(m_versionDir).exists();
@@ -1536,12 +1537,18 @@ QString ModpackInstallTask::findFreeVersionName(const QString& base) const
 {
     if (m_gameDir.isEmpty()) return base;
     const QString dir = m_gameDir + QStringLiteral("/versions/");
-    if (!QDir(dir + base).exists()) return base;
+    const auto taken = [&dir](const QString& name) {
+        const QFileInfo target(dir + name);
+        return target.exists() || target.isSymLink();
+    };
+    if (!taken(base)) return base;
     for (int i = 2; i <= 999; ++i) {
-        const QString cand = base + QStringLiteral("-%1").arg(i);
-        if (!QDir(dir + cand).exists()) return cand;
+        const QString suffix = QStringLiteral("-%1").arg(i);
+        const QString cand = base.left(128 - suffix.size()) + suffix;
+        if (!taken(cand)) return cand;
     }
-    return base + QStringLiteral("-%1").arg(QDateTime::currentMSecsSinceEpoch());
+    const QString suffix = QStringLiteral("-%1").arg(QDateTime::currentMSecsSinceEpoch());
+    return base.left(128 - suffix.size()) + suffix;
 }
 
 void ModpackInstallTask::setStep(const QString& name)

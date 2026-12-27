@@ -676,16 +676,14 @@ int ModManager::downloadModFile(const QString& url, const QString& savePath,
         [this, id, savePath, displayName, sha1](bool ok, const QString& error) {
             auto it = m_activeModDownloads.find(id);
             if (it == m_activeModDownloads.end()) return;
+            it->reply = nullptr;
             if (it->cancelled) {
                 QFile::remove(savePath);
                 QFile::remove(savePath + ".tmp");
                 m_activeModDownloads.erase(it);
                 return;
             }
-            if (it->paused) {
-                it->reply = nullptr;
-                return;
-            }
+            if (it->paused) return;
             if (ok) {
                 if (!sha1.isEmpty()) {
                     QFile f(savePath);
@@ -726,7 +724,8 @@ int ModManager::downloadModFile(const QString& url, const QString& savePath,
         );
         if (reply) {
             auto it2 = m_activeModDownloads.find(id);
-            if (it2 != m_activeModDownloads.end()) it2->reply = reply;
+            if (it2 != m_activeModDownloads.end() && !it2->finished && !it2->failed && !it2->cancelled)
+                it2->reply = reply;
         }
         return id;
     }
@@ -736,16 +735,19 @@ int ModManager::downloadModFile(const QString& url, const QString& savePath,
 void ModManager::cancelModFileDownload(int downloadId)
 {
     auto it = m_activeModDownloads.find(downloadId);
-    if (it == m_activeModDownloads.end() || it->cancelled) return;   // 幂等：重复取消忽略
+    if (it == m_activeModDownloads.end() || it->cancelled || it->finished || it->failed) return;
     qCInfo(logApp) << QStringLiteral("取消Mod下载 id=%1").arg(downloadId);
     it->cancelled = true;
     const QString displayName = it->displayName;
-    if (it->reply) {
-        HttpClient::instance().abortDownload(it->reply);
-        it->reply = nullptr;
-    }
-    QFile::remove(it->savePath);
-    QFile::remove(it->savePath + ".tmp");
+    const QString savePath = it->savePath;
+    auto* reply = it->reply;
+    it->reply = nullptr;
+    // abort 可同步触发完成回调并 erase(it)，之后只用已复制的数据。
+    if (reply) HttpClient::instance().abortDownload(reply);
+    else m_activeModDownloads.erase(it);
+    QFile::remove(savePath);
+    QFile::remove(savePath + QStringLiteral(".tmp"));
+    QFile::remove(savePath + QStringLiteral(".part"));
     emit logMessage(tr("[取消] 已取消 Mod 下载: %1").arg(displayName));
     // ── 2026-08-15：取消完成信号（QML toast + 卡片取消态）──
     // 驿道 abort 后的完成回调（cancelled 分支）只静默 erase 不发信号，

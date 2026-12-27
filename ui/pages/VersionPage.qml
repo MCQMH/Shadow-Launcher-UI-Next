@@ -190,6 +190,10 @@ Item {
     }
     function switchFolder(path, isDefault) {
         if (!page.mcFolder || !page.b) return
+        if (page.b.modpackBusy) {
+            page.flash(qsTr("整合包任务进行中，请完成后再切换游戏文件夹"))
+            return
+        }
         page.folderMenuOpen = false
         // setActiveFolder 有返回值：目录不存在 / 识别不出 .minecraft 会返回 false。
         // 提示必须按结果走，不能一律说"已切换"（用户会以为切了但其实没切）。
@@ -237,6 +241,11 @@ Item {
     // 删除：二次确认。只从启动器登记表移除，不删本地目录。
     function removeFolder(path) {
         if (!page.mcFolder) return
+        if (page.b && page.b.modpackBusy && String(path) === String(page.mcFolder.activeFolderPath())) {
+            page.folderPendingDelete = ""
+            page.flash(qsTr("整合包任务进行中，请完成后再切换游戏文件夹"))
+            return
+        }
         var ok = page.mcFolder.removeGameFolder(path)
         page.folderPendingDelete = ""
         page.mcFolder.refreshFolders()
@@ -393,7 +402,7 @@ Item {
             page.flash(qsTr("只支持 .zip / .mrpack 整合包"))
             return
         }
-        if (page.importing) { page.flash(qsTr("已有整合包正在导入，请等它完成")); return }
+        if (page.b && page.b.modpackBusy) { page.flash(qsTr("已有整合包任务正在进行，请等待完成")); return }
         page.selectAfterRefresh = ""
         page.modFailedDismissed = false
         page.modFailedFiles = []
@@ -592,7 +601,7 @@ Item {
                 height: 32
                 iconName: "package-plus"
                 text: qsTr("导入整合包")
-                dimmed: page.importing
+                dimmed: page.b ? page.b.modpackBusy : page.importing
                 onClicked: {
                     if (!page.importer) { page.flash(qsTr("后端未就绪，无法导入整合包")); return }
                     modpackDialog.open()

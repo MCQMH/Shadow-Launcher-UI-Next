@@ -12,6 +12,7 @@
 #include <QNetworkReply>
 #include <QPointer>
 #include <QPoint>
+#include <optional>
 
 class QQmlEngine;
 class QWindow;
@@ -160,6 +161,7 @@ class ShadowBackend : public QObject {
 
     // ── Modpack Import ──
     Q_PROPERTY(QObject* modpackImporter READ modpackImporter CONSTANT)
+    Q_PROPERTY(bool modpackBusy READ modpackBusy NOTIFY modpackBusyChanged)
     Q_PROPERTY(QObject* modpackExporter READ modpackExporter CONSTANT)
 
     // ── 外部 .minecraft 文件夹（选择/识别/读取，2026-08-18）──
@@ -599,6 +601,12 @@ public:
     Q_INVOKABLE QVariantMap resolveProjectLinks(const QString& title, const QString& slug, const QString& kind) const;
 
     // Mod file download
+    Q_INVOKABLE QString suggestModpackVersionName(const QString& filename) const;
+    Q_INVOKABLE QString modpackVersionNameError(const QString& versionName) const;
+    Q_INVOKABLE int downloadModpack(const QString& url, const QString& filename, qint64 size,
+                                    const QString& sha1, const QString& packName, const QString& iconUrl,
+                                    const QString& versionName = {});
+    bool modpackBusy() const;
     Q_INVOKABLE int downloadModFile(const QString& url, const QString& savePath, const QString& displayName,
                                     qint64 expectedSize, const QString& sha1, qint64 receivedOffset = 0, int resumeId = -1);
     Q_INVOKABLE void cancelModFileDownload(int downloadId);
@@ -777,6 +785,7 @@ public:
     int updateState() const;
 
 signals:
+    void modpackBusyChanged();
     void betaVerified();
     void betaKeyInvalid(const QString& reason);
     void betaStatusChanged();
@@ -881,7 +890,7 @@ signals:
 
     // Mod file download signals
     void modFileDownloadStarted(int downloadId, const QString& fileName, qint64 fileSize, const QString& displayName);
-    void modFileDownloadProgress(int downloadId, qint64 received, qint64 total);
+    void modFileDownloadProgress(int downloadId, qint64 received, qint64 total, qint64 speed);
     void modFileDownloadFinished(int downloadId, bool success, const QString& filePath, const QString& displayName);
     void modFileDownloadFailed(int downloadId, const QString& errorDetail, const QString& displayName);
     /// 2026-08-15：用户主动取消文件下载（QML 弹"取消成功" toast）
@@ -1099,14 +1108,17 @@ private:
     QString m_resourceDlFile;
     QMap<int, QString> m_modDownloadCards;  // dlId → cardId for mod file cards
 
-    // 整合包压缩包下载 → 自动导入联动记录（dlId → 待导入信息）
+    // 单个在线整合包任务；started 信号同步登记下载 id，完成后交给导入器。
     struct PackDownloadInfo {
-        QString zipPath;       // 下载落盘路径（{gameDir}/downloads/xxx.mrpack|zip）
-        QString versionName;   // 用户指定版本名（注册名）
-        QString iconUrl;       // 整合包图标（搜索结果来源，传给导入卡片）
+        int downloadId = -1;
+        QString zipPath;
+        QString gameDir;
+        QString iconUrl;
+        QString versionName;
+        qint64 expectedSize = 0;
+        QString sha1;
     };
-    QMap<int, PackDownloadInfo> m_packDownloads;
-    bool m_packDownloading = false;   // 整合包压缩包正在下载中（同一时间只允许一个整合包任务）
+    std::optional<PackDownloadInfo> m_packDownload;
 
     // Mod-loader query tracking (for cancellation when install starts)
     QList<QPointer<QNetworkReply>> m_modLoaderReplies;
