@@ -11,6 +11,7 @@
 #include <QDirIterator>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QHash>
 #include <QImageReader>
 #include <QProcess>
 #include <QRegularExpression>
@@ -1630,92 +1631,148 @@ bool SettingsBackend::openVersionDir(const QString& versionId)
     return true;
 }
 
-// 完整递归删除目录（带 Windows 文件占用重试 + 权限剥离回退）。
-// 2026-08-19：从 deleteVersion 的 lambda 提取为文件级函数，供
-// deleteVersion / deleteVersionFiles（外部目录非隔离版本专用）复用。
-static bool forceRemoveDir(const QString& dirPath)
+// Windows 的 junction 也是 reparse point，不能按普通目录递归处理。
+static bool isDeletionLink(const QFileInfo& entry)
 {
-    for (int retry = 0; retry < 3; retry++) {
-        if (retry > 0) QThread::msleep(500);
-        QDir d(dirPath);
-        if (!d.exists()) return true;
-        bool ok = d.removeRecursively();
-        if (ok && !QDir(dirPath).exists()) return true;
-
-        // Manual cleanup: strip all permissions, then remove each file
-        qWarning() << "[deleteVersion] retry" << (retry+1) << "manual cleanup for" << dirPath;
-        for (const QFileInfo& fi : QDir(dirPath).entryInfoList(QDir::NoDotAndDotDot | QDir::AllEntries)) {
-            if (fi.isDir()) {
-                QDir(fi.absoluteFilePath()).removeRecursively();
-            } else {
-                QFile f(fi.absoluteFilePath());
-                // Aggressively strip all restrictions before removal (Windows locked files)
-                f.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner
-                               | QFileDevice::ReadGroup | QFileDevice::WriteGroup
-                               | QFileDevice::ReadOther | QFileDevice::WriteOther);
-                if (!f.remove()) {
-                    qWarning() << "[deleteVersion] cannot remove file:" << fi.absoluteFilePath();
-                }
-            }
-        }
-        if (!QDir(dirPath).exists()) return true;
-    }
-    qWarning() << "[deleteVersion] Failed to fully remove" << dirPath << "after 3 retries";
-    return QDir().rmdir(dirPath);
+#ifdef Q_OS_WIN
+    const QString path = QDir::toNativeSeparators(entry.absoluteFilePath());
+    const DWORD attributes = GetFileAttributesW(reinterpret_cast<LPCWSTR>(path.utf16()));
+    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+#else
+    return entry.isSymLink();
+#endif
 }
 
-void SettingsBackend::deleteVersion(const QString& versionId)
+static bool removeVersionEntry(const QFileInfo& entry)
 {
-    // 必须先校验：verDir = "<gameDir>/versions/" + versionId 会直接交给 forceRemoveDir 递归删除。
-    // versionId=".." 时目标变成整个 gameDir，"" 时是 versions 目录（审计 F2）。
-    if (!isSafeVersionId(versionId)) {
-        qCWarning(logApp) << QStringLiteral("[设置] 拒绝删除非法版本 id: ") << versionId;
-        emit logMessage(QStringLiteral("\u26a0 版本 id 非法，已取消删除"));
-        return;
+    const QString path = entry.absoluteFilePath();
+    if (isDeletionLink(entry)) {
+#ifdef Q_OS_WIN
+        const QString nativePath = QDir::toNativeSeparators(path);
+        const auto* name = reinterpret_cast<LPCWSTR>(nativePath.utf16());
+        if (GetFileAttributesW(name) & FILE_ATTRIBUTE_DIRECTORY)
+            return RemoveDirectoryW(name) != 0;
+#endif
+        return QFile::remove(path);
     }
-    int count = 0;
+    if (entry.isDir()) {
+        const QFileInfoList children = QDir(path).entryInfoList(
+            QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+        for (const QFileInfo& child : children)
+            removeVersionEntry(child);
+        return QDir().rmdir(path);
+    }
 
-    // 1. Delete the vanilla version folder
-    QString verDir = m_gameDir + QStringLiteral("/versions/") + versionId;
-    {
-        // 双保险：即使 id 通过了字符校验，也再确认最终路径确实落在 versions 目录下
-        const QString versionsRoot = QDir::cleanPath(m_gameDir + QStringLiteral("/versions"));
-        const QString cleaned = QDir::cleanPath(verDir);
-        if (!cleaned.startsWith(versionsRoot + QLatin1Char('/')) || cleaned == versionsRoot) {
-            qCWarning(logApp) << QStringLiteral("[设置] 拒绝越界删除: ") << cleaned;
-            return;
+    QFile file(path);
+    if (file.remove()) return true;
+    // 只对实例内的普通文件处理只读属性，绝不修改链接目标的权限。
+    file.setPermissions(file.permissions() | QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    return file.remove();
+}
+
+static QString deletionDirectoryKey(const QString& name)
+{
+#ifdef Q_OS_WIN
+    return name.toCaseFolded();
+#else
+    return name;
+#endif
+}
+
+QVariantMap SettingsBackend::checkVersionDeletion(const QString& versionId) const
+{
+    if (m_gameDir.isEmpty() || !isSafeVersionId(versionId))
+        return {{QStringLiteral("status"), QStringLiteral("invalid")}};
+
+    const QDir versions(m_gameDir + QStringLiteral("/versions"));
+    const QFileInfoList entries = versions.entryInfoList(
+        QDir::Dirs | QDir::Hidden | QDir::NoDotAndDotDot);
+    const auto target = std::find_if(entries.cbegin(), entries.cend(), [&](const QFileInfo& entry) {
+        return entry.fileName() == versionId;
+    });
+    if (target == entries.cend())
+        return {{QStringLiteral("status"), QStringLiteral("missing")}};
+    if (isDeletionLink(*target))
+        return {{QStringLiteral("status"), QStringLiteral("linked")}};
+
+    // 与启动时的父版本解析顺序一致：先匹配目录同名 JSON，再按 JSON 的 id 查找。
+    QHash<QString, QString> directVersions;
+    QHash<QString, QString> directoryProfiles;
+    QHash<QString, QString> jsonIds;
+    QHash<QString, QSet<QString>> parentIds;
+    for (const QFileInfo& entry : entries) {
+        if (isDeletionLink(entry)) continue;
+        const QString directory = entry.fileName();
+        const QDir versionDir(entry.absoluteFilePath());
+        const QString sameName = directory + QStringLiteral(".json");
+        if (QFileInfo::exists(versionDir.filePath(sameName))) {
+            directVersions.insert(deletionDirectoryKey(directory), directory);
+            directoryProfiles.insert(deletionDirectoryKey(directory), directory);
+        }
+
+        const QStringList files = versionDir.entryList({QStringLiteral("*.json")}, QDir::Files);
+        for (const QString& name : files) {
+            QFile file(versionDir.filePath(name));
+            if (!file.open(QIODevice::ReadOnly)) continue;
+            const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+            const QString id = json.value(QStringLiteral("id")).toString();
+            if (!id.isEmpty() && !jsonIds.contains(id))
+                jsonIds.insert(id, directory);
+            if (!id.isEmpty() && json.contains(QStringLiteral("mainClass")) && json.contains(QStringLiteral("type")))
+                directoryProfiles.insert(deletionDirectoryKey(directory), directory);
+            const QString parent = json.value(QStringLiteral("inheritsFrom")).toString();
+            if (!parent.isEmpty() && (!id.isEmpty() || name == sameName))
+                parentIds[directory].insert(parent);
         }
     }
-    if (QDir(verDir).exists()) {
-        if (forceRemoveDir(verDir)) count++;
-    }
-    // 2. Delete any mod-loader variant folders (e.g. "1.21.1-forge-65.0.0")
-    QDir versionsRoot(m_gameDir + QStringLiteral("/versions"));
-    if (versionsRoot.exists()) {
-        QString prefix = versionId + QStringLiteral("-");
-        QFileInfoList entries = versionsRoot.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
-        for (const QFileInfo& fi : entries) {
-            if (fi.fileName() == versionId) continue;
-            if (fi.fileName().startsWith(prefix)) {
-                if (forceRemoveDir(fi.absoluteFilePath())) {
-                    count++;
-                    emit logMessage(QStringLiteral("\u5df2\u5220\u9664\u52a0\u8f7d\u5668\u7248\u672c: %1").arg(fi.fileName()));
+
+    // 从已知父版本扩展到所有直接、间接依赖它的实例；集合也能终止循环继承。
+    QSet<QString> affected{versionId};
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (auto it = parentIds.cbegin(); it != parentIds.cend(); ++it) {
+            if (affected.contains(it.key())) continue;
+            for (const QString& parent : it.value()) {
+                const QString key = deletionDirectoryKey(parent);
+                const QString directory = directVersions.value(key, jsonIds.value(parent));
+                // 参数和资源索引也会按目录内的有效版本 JSON 回退解析。
+                if (affected.contains(directory) || affected.contains(directoryProfiles.value(key))) {
+                    affected.insert(it.key());
+                    changed = true;
+                    break;
                 }
             }
         }
     }
-    // 3. Check again & log if folder still exists
-    if (QDir(verDir).exists()) {
-        emit logMessage(QStringLiteral("\u26a0\ufe0f \u65e0\u6cd5\u5b8c\u5168\u5220\u9664\u76ee\u5f55: %1\uff0c\u8bf7\u624b\u52a8\u6e05\u7406").arg(verDir));
+    affected.remove(versionId);
+    QStringList dependents = affected.values();
+    dependents.sort();
+    return {{QStringLiteral("status"), dependents.isEmpty() ? QStringLiteral("ready") : QStringLiteral("dependent")},
+            {QStringLiteral("dependents"), dependents}};
+}
+
+QVariantMap SettingsBackend::deleteVersion(const QString& versionId)
+{
+    // 确认弹窗打开后依赖关系可能发生变化，执行时重新检查。
+    const QVariantMap plan = checkVersionDeletion(versionId);
+    if (plan.value(QStringLiteral("status")).toString() != QStringLiteral("ready"))
+        return plan;
+
+    const QString path = QDir(m_gameDir + QStringLiteral("/versions")).absoluteFilePath(versionId);
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        if (attempt > 0) QThread::msleep(500);
+        const QFileInfo entry(path);
+        if (isDeletionLink(entry))
+            return {{QStringLiteral("status"), QStringLiteral("linked")}};
+        if (!entry.exists() || removeVersionEntry(entry)) {
+            // assets / libraries 等资源可被其他实例共享，随实例删除时一律保留。
+            emit logMessage(QStringLiteral("已删除版本: %1").arg(versionId));
+            return {{QStringLiteral("status"), QStringLiteral("deleted")}};
+        }
     }
-    // 4. Delete the asset index file
-    QString ai = m_gameDir + QStringLiteral("/assets/indexes/")
-                 + versionId + QStringLiteral(".json");
-    if (QFileInfo::exists(ai)) {
-        QFile::remove(ai);
-        count++;
-    }
-    emit logMessage(QStringLiteral("\u5df2\u5220\u9664\u7248\u672c: %1 \uff08\u5171\u6e05\u7406 %2 \u4e2a\u6587\u4ef6\u5939\uff09").arg(versionId).arg(count));
+    emit logMessage(QStringLiteral("无法完全删除版本目录: %1").arg(versionId));
+    return {{QStringLiteral("status"), QStringLiteral("failed")}};
 }
 
 // ============================================================

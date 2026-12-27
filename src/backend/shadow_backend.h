@@ -526,7 +526,8 @@ public:
     Q_INVOKABLE bool openResourcePacksFolder(const QString& versionId = {});
     Q_INVOKABLE bool openShaderPacksFolder(const QString& versionId = {});
     Q_INVOKABLE bool openVersionDir(const QString& versionId);
-    Q_INVOKABLE void deleteVersion(const QString& versionId);
+    Q_INVOKABLE QVariantMap checkVersionDeletion(const QString& versionId) const;
+    Q_INVOKABLE QVariantMap deleteVersion(const QString& versionId);
     Q_INVOKABLE void refreshVersionList();
     Q_INVOKABLE void refreshInstalled();
     Q_INVOKABLE void refreshVersionDetails();

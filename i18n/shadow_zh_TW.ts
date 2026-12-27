@@ -10612,13 +10612,46 @@
         <translation>刪除該版本？</translation>
     </message>
     <message>
-        <location filename="../ui/pages/VsToolsPane.qml" line="429"/>
+        <location filename="../ui/pages/VsToolsPane.qml" line="435"/>
         <source>%1
-整个版本目录会连同其中的模组、存档与配置一起删除，
-同名的加载器版本也会一并删除。这个操作不能撤销。</source>
+将删除此版本目录及其中的模组、存档与配置。此操作不能撤销。</source>
         <translation>%1
-整個版本目錄會連同其中的模組、存檔與設定一起刪除，
-同名的載入器版本也會一併刪除。這個操作無法復原。</translation>
+將刪除此版本目錄及其中的模組、存檔與設定。此操作無法復原。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="425"/>
+        <source>无法删除版本</source>
+        <translation>無法刪除版本</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="437"/>
+        <source>以下实例仍依赖 %1，请先处理这些实例。</source>
+        <translation>以下實例仍依賴 %1，請先處理這些實例。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="439"/>
+        <source>无法完全删除 %1，请检查目录权限或文件占用后重试。</source>
+        <translation>無法完全刪除 %1，請檢查目錄權限或檔案是否被佔用後重試。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="441"/>
+        <source>%1 是目录链接，已取消删除。</source>
+        <translation>%1 是目錄連結，已取消刪除。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="443"/>
+        <source>找不到版本目录 %1。</source>
+        <translation>找不到版本目錄 %1。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="445"/>
+        <source>版本 ID 非法，已取消删除。</source>
+        <translation>版本 ID 不合法，已取消刪除。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsToolsPane.qml" line="481"/>
+        <source>关闭</source>
+        <translation>關閉</translation>
     </message>
     <message>
         <location filename="../ui/pages/VsToolsPane.qml" line="450"/>

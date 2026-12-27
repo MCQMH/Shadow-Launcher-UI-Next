@@ -186,7 +186,8 @@ public:
     Q_INVOKABLE bool isolationEnabled() const;
     Q_INVOKABLE void openGameDir();
     Q_INVOKABLE bool openVersionDir(const QString& versionId);
-    Q_INVOKABLE void deleteVersion(const QString& versionId);
+    Q_INVOKABLE QVariantMap checkVersionDeletion(const QString& versionId) const;
+    Q_INVOKABLE QVariantMap deleteVersion(const QString& versionId);
     bool embeddedLoginEnabled() const { return m_embeddedLoginEnabled; }
     Q_INVOKABLE void setEmbeddedLoginEnabled(bool v);
     int languageIndex() const { return m_languageIndex; }

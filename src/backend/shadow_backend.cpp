@@ -3189,11 +3189,17 @@ bool ShadowBackend::openVersionDir(const QString& versionId) {
     return m_settings->openVersionDir(versionId);
 }
 
-void ShadowBackend::deleteVersion(const QString& versionId) {
+QVariantMap ShadowBackend::checkVersionDeletion(const QString& versionId) const {
+    return m_settings->checkVersionDeletion(versionId);
+}
+
+QVariantMap ShadowBackend::deleteVersion(const QString& versionId) {
     // 2026-08-19：外部目录不再拦截删除 —— 用户可完全导入并接管外部 .minecraft。
     // 删除版本是用户主动操作：删 versions/<id>（含该版本数据）与自家目录行为完全一致。
     // "不破坏导入目录"约束针对启动器自动操作，不限制用户的明确删除意图。
-    m_settings->deleteVersion(versionId);
+    const QVariantMap result = m_settings->deleteVersion(versionId);
+    if (result.value(QStringLiteral("status")).toString() != QStringLiteral("deleted"))
+        return result;
     // Refresh the installed list (deleted version disappears)
     m_version->refreshInstalled();
     // 2026-11-22：同时重建 versionDetails —— 版本选择列表直接绑定这个属性。
@@ -3206,6 +3212,7 @@ void ShadowBackend::deleteVersion(const QString& versionId) {
         // Inform QML so it can explicitly re-read the value
         emit selectedVersionClearedAfterDelete();
     }
+    return result;
 }
 
 // ============================================================
