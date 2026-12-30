@@ -13,6 +13,7 @@ class QZipReader;
 #include <QAtomicInt>
 #include <QFutureWatcher>
 #include <QNetworkReply>
+#include <QPointer>
 #include <QVector>
 #include "http_client.h"   // HttpClient::DownloadHandle
 
@@ -21,6 +22,8 @@ class QZipReader;
 #include <atomic>
 
 namespace ShadowLauncher {
+
+class SingleGetDownloader;
 
 class ModLoaderInstaller : public QObject {
     Q_OBJECT
@@ -31,6 +34,10 @@ public:
 
     void setGameDir(const QString& dir) { m_gameDir = dir; }
     QString gameDir() const { return m_gameDir; }
+    void setLibraryCacheDirs(const QString& fallbackDir, const QString& contentDir) {
+        m_libraryFallbackDir = fallbackDir;
+        m_libraryContentCacheDir = contentDir;
+    }
     void setModsDir(const QString& dir) { m_modsDir = dir; }
 
     // Set forge Maven branch suffix before calling installForge (e.g. "1.10.0", "mc172")
@@ -51,6 +58,7 @@ public:
     /// 安装器库（install_profile libraries）并行下载中——即使 m_running=false
     /// （verify-only 模式），下载速度也应计入安装速度（2026-08-15）
     bool installerLibsActive() const { return m_installerLibsRunning; }
+    bool installerLibsCleanupPending() const { return !m_installerLibDownloader.isNull(); }
     QString loaderVersion() const { return m_loaderVersion; }
     bool hasCachedJar() const { return !m_cachedJar.isEmpty(); }
 
@@ -215,8 +223,9 @@ private:
     bool m_installerLibsDone = false;
     bool m_installerLibsRunning = false;
     bool m_pendingInstallAfterLibs = false;
-    // 2026-08-14：小文件批量场景免 Range 探测（安装器库下载提速）
-    bool m_downloadSkipProbe = false;
+    QPointer<SingleGetDownloader> m_installerLibDownloader;
+    QString m_libraryFallbackDir;
+    QString m_libraryContentCacheDir;
     void installNeoForge(const QByteArray& jarData, const QJsonObject& profile);
     void renameVersionFolder(const QString& oldName, const QString& newName);
     /// Extract the embedded forge-installer.jar (helper) to temp, return path

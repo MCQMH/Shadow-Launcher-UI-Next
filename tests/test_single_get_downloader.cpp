@@ -53,6 +53,7 @@ public:
     QHash<QString, QByteArray> bodies;
     QHash<QString, int> counts;
     QSet<QString> notFound;
+    QHash<QString, int> transientNotFound;
     QSet<QString> serverError;
     QSet<QString> trickle;
     bool listenLocal() { return listen(QHostAddress::LocalHost, 0); }
@@ -107,7 +108,10 @@ private:
     }
 
     void handle(QTcpSocket* s, const QString& path) {
-        if (notFound.contains(path)) { respond(s, 404, "not found", "Not Found"); return; }
+        if (notFound.contains(path) || counts.value(path) <= transientNotFound.value(path)) {
+            respond(s, 404, "not found", "Not Found");
+            return;
+        }
         if (serverError.contains(path)) { respond(s, 500, "err", "Internal Server Error"); return; }
         const QByteArray body = bodies.value(path);
         if (body.isEmpty()) { respond(s, 404, "missing", "Not Found"); return; }
@@ -272,6 +276,30 @@ int main(int argc, char** argv)
         check(got == body1, "restored file content matches");
     }
 
+    // 合并安装使用临时游戏目录：直接从真实游戏目录复用已校验依赖库。
+    {
+        std::printf("== installed game library fallback (no network) ==\n");
+        const QString dir = root + "/merged-install";
+        QDir().mkpath(dir);
+        const QString deadSource = QStringLiteral("http://127.0.0.1:1");
+        const auto t1 = makeTask("/ok/a.bin", dir + "/a.bin", body1, deadSource);
+        const auto t2 = makeTask("/ok/b.bin", dir + "/b.bin", body2, deadSource);
+        SingleGetDownloader dl;
+        dl.setMinecraftDir(dir);
+        dl.setFallbackCacheDir(root + "/case1");
+        RunResult r;
+        attach(dl, r);
+        dl.start({t1, t2});
+        check(waitFor([&]() { return r.done; }, 5000), "installed library fallback finishes within 5s");
+        check(r.ok && r.failed == 0 && r.finishedOk == 2, "both installed libraries copied");
+        check(dl.networkBytes() == 0 && dl.cachedBytes() == body1.size() + body2.size(),
+              "installed library fallback consumes zero network bytes");
+        QFile f1(dir + "/a.bin"), f2(dir + "/b.bin");
+        check(f1.open(QIODevice::ReadOnly) && f2.open(QIODevice::ReadOnly)
+              && f1.readAll() == body1 && f2.readAll() == body2,
+              "both restored libraries match original contents");
+    }
+
     // 3. 404 -> next candidate
     {
         std::printf("== 404 fallback ==\n");
@@ -310,6 +338,28 @@ int main(int argc, char** argv)
         check(r.ok && r.failed == 0, "500 retry then next source succeeded");
         check(bad.counts.value("/bad/500") == 2 && good.counts.value("/fallback/retry.bin") == 1,
               "500 retried once on same source before switching");
+    }
+
+    // 安装器库备用轮次：首轮所有源都失败时，仅失败文件重新尝试源链。
+    {
+        std::printf("== second source round for loader libraries ==\n");
+        const QString dir = root + "/loader-retry";
+        const QByteArray body = makeBody(14, 32 * 1024);
+        good.bodies["/round/library.bin"] = body;
+        good.transientNotFound["/round/library.bin"] = 1;
+        auto retry = makeTask("/round/library.bin", dir + "/library.bin", body, goodBase);
+        retry.sources.append(badBase + "/round/unavailable.bin");
+        const int before = good.counts.value("/ok/a.bin");
+        const auto completed = makeTask("/ok/a.bin", dir + "/a.bin", body1, goodBase);
+        SingleGetDownloader dl;
+        dl.setSourceRounds(2);
+        RunResult r; attach(dl, r);
+        dl.start({retry, completed});
+        check(waitFor([&]() { return r.done; }, 5000), "second source round finishes within 5s");
+        check(r.ok && r.finishedOk == 2 && r.finishedFail == 0, "failed task recovered in second round");
+        check(good.counts.value("/round/library.bin") == 2 && bad.counts.value("/round/unavailable.bin") == 1,
+              "exhausted source list restarted exactly once");
+        check(good.counts.value("/ok/a.bin") == before + 1, "completed library not downloaded again");
     }
 
     // 5. bad hash from first source -> next candidate
