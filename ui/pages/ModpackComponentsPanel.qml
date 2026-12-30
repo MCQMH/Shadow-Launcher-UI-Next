@@ -4,35 +4,21 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import ShadowLauncher.Next
 
-Popup {
-    id: dialog
+Item {
+    id: panel
     property var selection: ({})
     readonly property var requiredItems: selection.required || []
     readonly property var optionalItems: selection.optional || []
-    property string selectionToken: ""
     property var selectedIndexes: []
     property bool requiredExpanded: false
+    signal indexesEdited(var indexes)
+    signal requiredExpandedEdited(bool expanded)
     signal confirmed(string token, var indexes)
     signal cancelled()
 
-    anchors.centerIn: parent
-    width: Math.min(540, Math.max(0, parent ? parent.width - 32 : 540))
-    height: Math.min(Math.max(0, parent ? parent.height - 32 : 600),
-                     260 + Math.min(optionalItems.length * 48, 240)
-                     + (requiredExpanded ? Math.min(requiredItems.length * 42, 126) + 8 : 0))
-    modal: true
-    focus: true
-    padding: 18
-    closePolicy: Popup.NoAutoClose
-    transformOrigin: Item.Center
-
-    onSelectionChanged: {
-        var token = String(selection.token || "")
-        if (token === selectionToken) return
-        selectionToken = token
-        selectedIndexes = []
-        requiredExpanded = false
-    }
+    // 内嵌于任务卡。组件选择草稿由进度页持有，列表 delegate 回收时也能保留。
+    implicitHeight: 168 + Math.min(Math.max(1, optionalItems.length) * 48, 240)
+                    + (requiredExpanded ? Math.min(requiredItems.length * 42, 126) + 10 : 0)
 
     function isSelected(index) { return selectedIndexes.indexOf(Number(index)) >= 0 }
     function setSelected(index, checked) {
@@ -40,12 +26,12 @@ Popup {
         var position = values.indexOf(Number(index))
         if (checked && position < 0) values.push(Number(index))
         else if (!checked && position >= 0) values.splice(position, 1)
-        selectedIndexes = values
+        indexesEdited(values)
     }
     function selectAll() {
         var values = []
         for (var i = 0; i < optionalItems.length; ++i) values.push(Number(optionalItems[i].index))
-        selectedIndexes = values
+        indexesEdited(values)
     }
     function resourceType(category) {
         switch (String(category || "")) {
@@ -56,25 +42,6 @@ Popup {
         case "": return qsTr("未知类型")
         default: return qsTr("其他资源")
         }
-    }
-
-    enter: Transition {
-        ParallelAnimation {
-            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.durBase; easing.type: Theme.easeEnter }
-            NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: Theme.durBase; easing.type: Theme.easeEnter }
-        }
-    }
-    exit: Transition {
-        ParallelAnimation {
-            NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.durFast; easing.type: Theme.easeExit }
-            NumberAnimation { property: "scale"; from: 1; to: 0.98; duration: Theme.durFast; easing.type: Theme.easeExit }
-        }
-    }
-    background: Rectangle {
-        radius: Theme.rMd
-        color: Theme.bgCard2
-        border.width: 1
-        border.color: Theme.line2
     }
 
     // 必需项与可选项使用同一套文件行文案，保持文件名可辨认。
@@ -105,35 +72,21 @@ Popup {
             }
         }
         Text {
-            text: dialog.resourceType(label.file.category)
+            text: panel.resourceType(label.file.category)
             color: Theme.fg3
             font.family: Theme.fontFamily
             font.pixelSize: 11
         }
     }
 
-    contentItem: ColumnLayout {
+    ColumnLayout {
+        anchors.fill: parent
         spacing: 10
-        Text {
-            text: qsTr("选择可选组件")
-            color: Theme.fg
-            font.family: Theme.fontFamily
-            font.pixelSize: 15
-            font.weight: Font.DemiBold
-        }
-        Text {
-            Layout.fillWidth: true
-            text: dialog.selection.name || ""
-            color: Theme.fg2
-            font.family: Theme.fontFamily
-            font.pixelSize: 12
-            elide: Text.ElideRight
-        }
         RowLayout {
             Layout.fillWidth: true
             Text {
                 Layout.fillWidth: true
-                text: qsTr("必需组件 %1 项 · 自动安装").arg(dialog.requiredItems.length)
+                text: qsTr("必需组件 %1 项 · 自动安装").arg(panel.requiredItems.length)
                 color: Theme.fg
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
@@ -141,16 +94,16 @@ Popup {
             }
             SButton {
                 kind: 1; height: 28; radius: 2
-                text: dialog.requiredExpanded ? qsTr("收起详情") : qsTr("查看详情")
-                enabled: dialog.requiredItems.length > 0
-                onClicked: dialog.requiredExpanded = !dialog.requiredExpanded
+                text: panel.requiredExpanded ? qsTr("收起详情") : qsTr("查看详情")
+                enabled: panel.requiredItems.length > 0
+                onClicked: panel.requiredExpandedEdited(!panel.requiredExpanded)
             }
         }
         ListView {
-            visible: dialog.requiredExpanded
+            visible: panel.requiredExpanded
             Layout.fillWidth: true
-            Layout.preferredHeight: visible ? Math.min(dialog.requiredItems.length * 42, 126) : 0
-            model: dialog.requiredItems
+            Layout.preferredHeight: visible ? Math.min(panel.requiredItems.length * 42, 126) : 0
+            model: panel.requiredItems
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -167,7 +120,7 @@ Popup {
             Layout.fillWidth: true
             Text {
                 Layout.fillWidth: true
-                text: qsTr("可选组件 · 已选 %1 / %2").arg(dialog.selectedIndexes.length).arg(dialog.optionalItems.length)
+                text: qsTr("可选组件 · 已选 %1 / %2").arg(panel.selectedIndexes.length).arg(panel.optionalItems.length)
                 color: Theme.fg
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
@@ -177,21 +130,21 @@ Popup {
             SButton {
                 kind: 1; height: 28; radius: 2
                 text: qsTr("全选")
-                enabled: dialog.selectedIndexes.length < dialog.optionalItems.length
-                onClicked: dialog.selectAll()
+                enabled: panel.selectedIndexes.length < panel.optionalItems.length
+                onClicked: panel.selectAll()
             }
             SButton {
                 kind: 1; height: 28; radius: 2
                 text: qsTr("清空")
-                enabled: dialog.selectedIndexes.length > 0
-                onClicked: dialog.selectedIndexes = []
+                enabled: panel.selectedIndexes.length > 0
+                onClicked: panel.indexesEdited([])
             }
         }
         ListView {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.minimumHeight: 48
-            model: dialog.optionalItems
+            model: panel.optionalItems
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
@@ -203,8 +156,8 @@ Popup {
                 padding: 6
                 leftPadding: 30
                 text: modelData.name || ""
-                checked: dialog.isSelected(modelData.index)
-                onToggled: dialog.setSelected(modelData.index, checked)
+                checked: panel.isSelected(modelData.index)
+                onToggled: panel.setSelected(modelData.index, checked)
                 indicator: Rectangle {
                     x: 8; y: (row.height - height) / 2
                     width: 16; height: 16; radius: 4
@@ -227,7 +180,7 @@ Popup {
         }
         Text {
             Layout.fillWidth: true
-            text: qsTr("将安装 %1 个必需组件和 %2 个可选组件").arg(dialog.requiredItems.length).arg(dialog.selectedIndexes.length)
+            text: qsTr("将安装 %1 个必需组件和 %2 个可选组件").arg(panel.requiredItems.length).arg(panel.selectedIndexes.length)
             color: Theme.fg2
             font.family: Theme.fontFamily
             font.pixelSize: 12
@@ -239,14 +192,14 @@ Popup {
                 kind: 1; height: 32; radius: 2
                 Layout.preferredHeight: 32
                 text: qsTr("取消安装")
-                onClicked: dialog.cancelled()
+                onClicked: panel.cancelled()
             }
             Item { Layout.fillWidth: true }
             SButton {
                 kind: 0; height: 32; radius: 2
                 Layout.preferredHeight: 32
                 text: qsTr("开始安装")
-                onClicked: dialog.confirmed(dialog.selectionToken, dialog.selectedIndexes)
+                onClicked: panel.confirmed(String(panel.selection.token || ""), panel.selectedIndexes)
             }
         }
     }

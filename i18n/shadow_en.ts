@@ -1604,10 +1604,6 @@
 <context>
     <name>ProgressPage</name>
     <message>
-        <source>选择组件</source>
-        <translation>Choose components</translation>
-    </message>
-    <message>
         <location filename="../ui/pages/ProgressPage.qml" line="15"/>
         <source>已完成</source>
         <translation>Completed</translation>
@@ -8472,6 +8468,14 @@
 <context>
     <name>SideBar</name>
     <message>
+        <source>待选择</source>
+        <translation>Awaiting selection</translation>
+    </message>
+    <message>
+        <source>有整合包等待选择组件</source>
+        <translation>A modpack is waiting for component selection</translation>
+    </message>
+    <message>
         <location filename="../ui/SideBar.qml" line="41"/>
         <source>启动</source>
         <translation>Launch</translation>
@@ -11275,7 +11279,7 @@ The directory of this version, including its mods, worlds and settings, will be 
     </message>
 </context>
 <context>
-    <name>ModpackComponentsDialog</name>
+    <name>ModpackComponentsPanel</name>
     <message>
         <source>模组</source>
         <translation>Mod</translation>
@@ -11303,10 +11307,6 @@ The directory of this version, including its mods, worlds and settings, will be 
     <message>
         <source>暂未获取文件名</source>
         <translation>Filename unavailable</translation>
-    </message>
-    <message>
-        <source>选择可选组件</source>
-        <translation>Choose optional components</translation>
     </message>
     <message>
         <source>必需组件 %1 项 · 自动安装</source>

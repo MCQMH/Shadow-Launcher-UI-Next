@@ -1568,10 +1568,6 @@
 <context>
     <name>ProgressPage</name>
     <message>
-        <source>选择组件</source>
-        <translation>选择组件</translation>
-    </message>
-    <message>
         <location filename="../ui/pages/ProgressPage.qml" line="15"/>
         <source>已完成</source>
         <translation>已完成</translation>
@@ -8451,6 +8447,14 @@
 <context>
     <name>SideBar</name>
     <message>
+        <source>待选择</source>
+        <translation>待选择</translation>
+    </message>
+    <message>
+        <source>有整合包等待选择组件</source>
+        <translation>有整合包等待选择组件</translation>
+    </message>
+    <message>
         <location filename="../ui/SideBar.qml" line="41"/>
         <source>启动</source>
         <translation>启动</translation>
@@ -11242,7 +11246,7 @@
     </message>
 </context>
 <context>
-    <name>ModpackComponentsDialog</name>
+    <name>ModpackComponentsPanel</name>
     <message>
         <source>模组</source>
         <translation>模组</translation>
@@ -11270,10 +11274,6 @@
     <message>
         <source>暂未获取文件名</source>
         <translation>暂未获取文件名</translation>
-    </message>
-    <message>
-        <source>选择可选组件</source>
-        <translation>选择可选组件</translation>
     </message>
     <message>
         <source>必需组件 %1 项 · 自动安装</source>
