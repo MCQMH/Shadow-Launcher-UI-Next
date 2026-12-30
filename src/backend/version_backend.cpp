@@ -7956,6 +7956,13 @@ void VersionBackend::failResourceCard(const QString& cardId, const QString& erro
         if (row >= 0)
             m_installCardsModel->updateRow(row, resourceCardToInstallCard(cardId));
     }
+    // 独立文件任务即使在进度页未打开时也要收尾，避免日后切页出现历史失败卡。
+    if (cardId.startsWith(QStringLiteral("mod:"))) {
+        QTimer::singleShot(3500, this, [this, cardId]() {
+            if (m_extraCards.value(cardId).value(QStringLiteral("failed")).toBool())
+                removeResourceCard(cardId);
+        });
+    }
 }
 
 
@@ -7977,6 +7984,14 @@ void VersionBackend::completeResourceCard(const QString& cardId) {
         int row = m_installCardsModel->findRowByIid(cardId);
         if (row >= 0)
             m_installCardsModel->updateRow(row, resourceCardToInstallCard(cardId));
+    }
+    if (cardId.startsWith(QStringLiteral("mod:"))) {
+        QTimer::singleShot(3000, this, [this, cardId]() {
+            const auto card = m_extraCards.value(cardId);
+            if (!card.isEmpty() && !card.value(QStringLiteral("failed")).toBool()
+                && !card.value(QStringLiteral("canCancel"), true).toBool())
+                removeResourceCard(cardId);
+        });
     }
 }
 
