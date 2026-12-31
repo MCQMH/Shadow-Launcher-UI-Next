@@ -2493,6 +2493,7 @@ QVariantList LaunchBackend::runningGames() const
         info["pid"] = QVariant::fromValue(pid);
         QString ver = m_runningLaunchers[i]->property("launchVersion").toString();
         info["version"] = ver;
+        info["runDir"] = m_runningLaunchers[i]->versionGameDir();
         
         if (versionCounts[ver] > 1) {
             versionSeen[ver]++;

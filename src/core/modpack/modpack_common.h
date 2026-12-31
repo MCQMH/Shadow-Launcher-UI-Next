@@ -19,6 +19,9 @@ namespace ShadowLauncher {
 // CurseForge 指纹仅用于索引候选，命中后还要核对文件摘要。
 quint32 cfMurmurHash2(const QByteArray& raw);
 
+// CurseForge CDN 下载域名及公开镜像变体。
+QStringList expandCfDownloadUrls(const QString& url);
+
 // ── 整合包来源格式 ──
 enum class ModpackFormat {
     Unknown = 0,

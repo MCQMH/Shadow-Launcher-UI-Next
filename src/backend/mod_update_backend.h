@@ -31,7 +31,7 @@ signals:
     void filesChanged(const QString& id);
 private:
     void finish(const QString& message);
-    bool stillValid() const;
+    bool stillValid(const ModUpdates::Context& now) const;
     Resolve m_resolve;
     std::function<QString()> m_cfKey;
     QString m_id, m_summary;

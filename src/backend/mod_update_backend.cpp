@@ -24,9 +24,8 @@ void ModUpdateBackend::finish(const QString& message)
     emit changed();
 }
 
-bool ModUpdateBackend::stillValid() const
+bool ModUpdateBackend::stillValid(const ModUpdates::Context& now) const
 {
-    const auto now = m_resolve(m_id);
     return now.dir == m_ctx.dir && now.loader == m_ctx.loader && now.mc == m_ctx.mc
         && now.shared == m_ctx.shared && !now.inUse;
 }
@@ -80,7 +79,7 @@ void ModUpdateBackend::check(const QString& id)
 void ModUpdateBackend::apply(const QString& id, const QVariantList& indices)
 {
     if (busy() || id != m_id || indices.isEmpty()) return;
-    if (!stillValid()) return finish(tr("实例已变化或游戏正在运行，请关闭游戏后重新检查"));
+    if (!stillValid(m_resolve(id))) return finish(tr("实例已变化或游戏正在运行，请关闭游戏后重新检查"));
     QList<ModUpdates::Candidate> selected;
     QSet<int> seen;
     for (const auto& item : indices) {
@@ -99,8 +98,9 @@ void ModUpdateBackend::apply(const QString& id, const QVariantList& indices)
         watcher->deleteLater();
         if (*m_cancel) return finish(tr("已取消，未修改 Mod"));
         if (!batch.error.isEmpty()) return finish(batch.error);
-        if (!stillValid()) return finish(tr("实例已变化或游戏正在运行，请关闭游戏后重新检查"));
-        const auto error = ModUpdates::commit(m_ctx, batch);
+        const auto now = m_resolve(m_id);
+        if (!stillValid(now)) return finish(tr("实例已变化或游戏正在运行，请关闭游戏后重新检查"));
+        const auto error = ModUpdates::commit(now, batch);
         m_items.clear();
         emit filesChanged(m_id);
         finish(error.isEmpty() ? tr("已更新 %1 个 Mod，旧文件已备份").arg(batch.selected.size()) : error);

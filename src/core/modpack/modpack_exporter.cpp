@@ -538,26 +538,6 @@ QVariantMap ModpackExporter::exportContext(const QString& versionId) const
     return ctx;
 }
 
-// CF downloadUrl 域名变体展开（主流启动器 ResourceVersion.ParseCurseForgeDownloadUrls 同款）
-static QStringList expandCfDownloadUrls(const QString& url)
-{
-    QStringList out;
-    QString v1 = url;
-    out << v1.replace(QStringLiteral("-service.overwolf.wtf"), QStringLiteral(".forgecdn.net"))
-              .replace(QStringLiteral("://edge."), QStringLiteral("://mediafilez."))
-              .replace(QStringLiteral("://media."), QStringLiteral("://mediafilez."));
-    QString v2 = url;
-    out << v2.replace(QStringLiteral("://edge."), QStringLiteral("://mediafilez."))
-              .replace(QStringLiteral("://media."), QStringLiteral("://mediafilez."));
-    QString v3 = url;
-    out << v3.replace(QStringLiteral("-service.overwolf.wtf"), QStringLiteral(".forgecdn.net"));
-    QString v4 = url;
-    out << v4.replace(QStringLiteral("://media."), QStringLiteral("://edge."));
-    out << url;
-    out.removeDuplicates();
-    return out;
-}
-
 // 同步 POST（worker 线程内 QNAM + QEventLoop，超时 20s），成功返回响应体
 static QByteArray postJson(const QUrl& url, const QByteArray& body,
                            const QHash<QByteArray, QByteArray>& headers = {})

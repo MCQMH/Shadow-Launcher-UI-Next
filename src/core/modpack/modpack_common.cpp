@@ -35,6 +35,26 @@ quint32 cfMurmurHash2(const QByteArray& raw)
     return h;
 }
 
+// CF downloadUrl 域名变体展开（主流启动器 ResourceVersion.ParseCurseForgeDownloadUrls 同款）
+QStringList expandCfDownloadUrls(const QString& url)
+{
+    QStringList out;
+    QString v1 = url;
+    out << v1.replace(QStringLiteral("-service.overwolf.wtf"), QStringLiteral(".forgecdn.net"))
+              .replace(QStringLiteral("://edge."), QStringLiteral("://mediafilez."))
+              .replace(QStringLiteral("://media."), QStringLiteral("://mediafilez."));
+    QString v2 = url;
+    out << v2.replace(QStringLiteral("://edge."), QStringLiteral("://mediafilez."))
+              .replace(QStringLiteral("://media."), QStringLiteral("://mediafilez."));
+    QString v3 = url;
+    out << v3.replace(QStringLiteral("-service.overwolf.wtf"), QStringLiteral(".forgecdn.net"));
+    QString v4 = url;
+    out << v4.replace(QStringLiteral("://media."), QStringLiteral("://edge."));
+    out << url;
+    out.removeDuplicates();
+    return out;
+}
+
 bool parseLoaderId(const QString& rawId, QString* loaderType, QString* loaderVersion, QString* error)
 {
     if (loaderType) loaderType->clear();

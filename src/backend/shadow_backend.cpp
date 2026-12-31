@@ -324,12 +324,24 @@ ShadowBackend::ShadowBackend(QObject* parent)
             ctx.mc = version.value("mcVersion").toString();
             ctx.loader = version.value("loaderType").toString().toLower();
             ctx.cfLoader = CfApi::loaderTypeFor(ctx.loader);
-            ctx.dir = m_localMods->modsDir(id);
-            ctx.shared = QDir(ctx.dir) == QDir(m_localMods->modsDir({}));
+            const QString gameDir = m_settings->getVersionGameDir(id);
+            if (gameDir.isEmpty()) break;
+            // 与 Launcher 使用的游戏目录一致，解析已有目录的别名和联接。
+            const auto modsPath = [](const QString& path) {
+                const QFileInfo info(QDir(path).filePath("mods"));
+                const QString canonical = info.canonicalFilePath();
+                return canonical.isEmpty() ? info.absoluteFilePath() : canonical;
+            };
+            ctx.dir = modsPath(gameDir);
+            ctx.shared = QDir(ctx.dir) == QDir(modsPath(m_app->gameDir()));
             ctx.inUse = isLaunching() || modpackBusy();
             for (const auto& game : m_launch->runningGames()) {
-                const auto other = game.toMap().value("version").toString();
-                if (QDir(m_localMods->modsDir(other)) == QDir(ctx.dir)) ctx.inUse = true;
+                const auto runDir = game.toMap().value("runDir").toString();
+                // 路径未知时不能证明目标目录没有被占用。
+                if (runDir.isEmpty() || QDir(modsPath(runDir)) == QDir(ctx.dir)) {
+                    ctx.inUse = true;
+                    break;
+                }
             }
             break;
         }

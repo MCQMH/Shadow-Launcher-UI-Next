@@ -108,8 +108,18 @@ bool matchCf(const Context& ctx, const QJsonObject& old, const QJsonArray& files
     c.source = "CurseForge";
     c.current = old["displayName"].toString();
     c.target = best["displayName"].toString();
+    QUrl download(best["downloadUrl"].toString());
+    if (download.host().endsWith("-service.overwolf.wtf")) {
+        for (const auto& variant : expandCfDownloadUrls(download.toString())) {
+            const QUrl candidate(variant);
+            if (validUrl(candidate)) {
+                download = candidate;
+                break;
+            }
+        }
+    }
     return safeCandidate(c, best, cfSha(best), best["fileName"].toString(),
-                         QUrl(best["downloadUrl"].toString()), "fileLength");
+                         download, "fileLength");
 }
 } // namespace
 
@@ -211,11 +221,29 @@ Scan check(const Context& ctx, const Fetch& fetch, bool useCurseForge, Cancel ca
             const int id = old["modId"].toInt();
             if (id <= 0) continue;
             --scan.unknown;
-            const auto url = cf + QStringLiteral("mods/%1/files?gameVersion=%2&modLoaderType=%3&pageSize=50")
-                .arg(id).arg(QString::fromLatin1(QUrl::toPercentEncoding(ctx.mc))).arg(ctx.cfLoader);
-            const auto versions = json(url).value("data");
-            if (!versions.isArray()) scan.incomplete = true;
-            if (matchCf(ctx, old, versions.toArray(), c)) scan.updates.append(c);
+            constexpr int pageSize = 50;
+            const auto url = cf + QStringLiteral("mods/%1/files?gameVersion=%2&modLoaderType=%3&pageSize=%4")
+                .arg(id).arg(QString::fromLatin1(QUrl::toPercentEncoding(ctx.mc))).arg(ctx.cfLoader).arg(pageSize);
+            QJsonArray versions;
+            bool complete = false;
+            while (!*cancel) {
+                const qsizetype index = versions.size();
+                const auto reply = json(url + QStringLiteral("&index=%1").arg(index));
+                const auto data = reply.value("data");
+                if (!data.isArray()) break;
+                const auto page = data.toArray();
+                const auto pagination = reply.value("pagination").toObject();
+                const auto total = pagination.value("totalCount").toInteger(-1);
+                if (pagination.value("index").toInteger(index) != index) break;
+                for (const auto& file : page) versions.append(file);
+                if (total >= 0 ? versions.size() >= total : page.size() < pageSize) {
+                    complete = true;
+                    break;
+                }
+                if (page.isEmpty()) break;
+            }
+            if (!complete) scan.incomplete = true;
+            else if (matchCf(ctx, old, versions, c)) scan.updates.append(c);
         }
     }
     return scan;

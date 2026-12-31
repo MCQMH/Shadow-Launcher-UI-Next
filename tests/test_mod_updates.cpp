@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QUrlQuery>
 #include <cstdio>
 
 using namespace ShadowLauncher;
@@ -62,6 +63,8 @@ int main(int argc, char** argv)
     cfInstalled.insert("fileFingerprint",qint64(cfMurmurHash2("beta")));
     const QJsonObject hit{{"file",cfInstalled}};
     bool corrupt = false;
+    bool paginated = false, failSecondPage = false;
+    int cfPages = 0;
     Fetch mock = [&](const QUrl& url, const QByteArray& body, qint64) -> QByteArray {
         const auto path = url.path();
         QJsonObject reply;
@@ -74,7 +77,28 @@ int main(int argc, char** argv)
         } else if (path.contains("/fingerprints/")) {
             reply.insert("data",QJsonObject{{"exactMatches",QJsonArray{hit}}});
         } else if (path.contains("/mods/77/files")) {
-            reply.insert("data",QJsonArray{cfFile(2,nextDate,bytes)});
+            ++cfPages;
+            if (!paginated) {
+                reply.insert("data", QJsonArray{cfFile(2, nextDate, bytes)});
+            } else {
+                const int index = QUrlQuery(url).queryItemValue("index").toInt();
+                if (index == 0) {
+                    QJsonArray prereleases;
+                    for (int i = 0; i < 50; ++i) {
+                        auto file = cfFile(100 + i, "2025-03-01T00:00:00Z", bytes);
+                        file.insert("releaseType", 2);
+                        prereleases.append(file);
+                    }
+                    reply.insert("data", prereleases);
+                } else if (index == 50 && !failSecondPage) {
+                    auto release = cfFile(2, nextDate, bytes);
+                    release.insert("downloadUrl", "https://edge-service.overwolf.wtf/b.jar");
+                    reply.insert("data", QJsonArray{release});
+                } else {
+                    return {};
+                }
+                reply.insert("pagination", QJsonObject{{"index", index}, {"totalCount", 51}});
+            }
         } else if (path == "/a.jar" || path == "/b.jar") {
             return corrupt && path=="/b.jar" ? QByteArray(bytes.size(),'x') : bytes;
         }
@@ -85,6 +109,23 @@ int main(int argc, char** argv)
     if (scan.updates.size()!=2) return 3;
     const auto a=scan.updates.first(), b=scan.updates.last();
     expect(a.source=="Modrinth" && b.source=="CurseForge" && b.targetFile=="B2.jar.disabled","source/state");
+    paginated = true;
+    cfPages = 0;
+    const auto paged = check(ctx, mock, true, cancel);
+    expect(cfPages == 2 && !paged.incomplete && paged.updates.size() == 2,
+           "find release on second CurseForge page");
+    if (paged.updates.size() == 2) {
+        const auto candidate = paged.updates.last();
+        expect(candidate.url == QUrl("https://mediafilez.forgecdn.net/b.jar"),
+               "normalize CurseForge service domain");
+        expect(prepare(ctx, {candidate}, mock, cancel).error.isEmpty(),
+               "download normalized CurseForge URL");
+    }
+    failSecondPage = true;
+    const auto partial = check(ctx, mock, true, cancel);
+    expect(partial.incomplete && partial.updates.size() == 1,
+           "failed CurseForge page reports incomplete check");
+    paginated = false;
     next["loaders"]=QJsonArray{"forge"};
     expect(check(ctx,mock,false,cancel).updates.isEmpty(), "wrong loader");
     next["loaders"]=QJsonArray{"fabric"};
