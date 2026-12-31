@@ -84,10 +84,12 @@ void WinNotifyBackend::notify(const QString& title, const QString& message, cons
 
         // 优先取 exe 自己的图标（app.rc 里的 IDI_ICON1），取不到退回系统默认图标
         const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
-        HICON small = nullptr;
-        HICON large = nullptr;
-        if (ExtractIconExW(reinterpret_cast<LPCWSTR>(exe.utf16()), 0, &large, &small, 1) > 0) {
-            nid.hIcon = small ? small : large;
+        // 注意：Windows SDK 的 rpcndr.h 里 small/large 是宏（会展开成 char），
+        // 变量名绝对不能叫 small / large，否则编译直接报 "HICON followed by char"。
+        HICON hIconSmall = nullptr;
+        HICON hIconLarge = nullptr;
+        if (ExtractIconExW(reinterpret_cast<LPCWSTR>(exe.utf16()), 0, &hIconLarge, &hIconSmall, 1) > 0) {
+            nid.hIcon = hIconSmall ? hIconSmall : hIconLarge;
         }
         if (!nid.hIcon) nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
 
@@ -98,8 +100,8 @@ void WinNotifyBackend::notify(const QString& title, const QString& message, cons
             ver.uVersion = NOTIFYICON_VERSION_4;
             Shell_NotifyIconW(NIM_SETVERSION, &ver);
         }
-        if (small && small != nid.hIcon) DestroyIcon(small);
-        if (large && large != nid.hIcon && large != small) DestroyIcon(large);
+        if (hIconSmall && hIconSmall != nid.hIcon) DestroyIcon(hIconSmall);
+        if (hIconLarge && hIconLarge != nid.hIcon && hIconLarge != hIconSmall) DestroyIcon(hIconLarge);
         if (!m_iconAdded) return;   // 托盘没挂上就别继续，避免用无效 hWnd 发气泡
     }
 
