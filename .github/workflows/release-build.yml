@@ -1,0 +1,89 @@
+name: Release Build
+
+on:
+  push:
+    branches: [release]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          $m = Select-String -Path src/version.h -Pattern '#define SHADOW_DISPLAY_VERSION "([^"]+)"' | Select-Object -First 1
+          $v = $m.Matches.Groups[1].Value
+          "TAG=$v-mcqmh" >> $env:GITHUB_ENV
+          Write-Host "version: $v"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Qt 6.8.3 (aqtinstall)
+        shell: pwsh
+        run: |
+          python -m pip install --quiet aqtinstall
+          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O C:\Qt
+          Test-Path C:\Qt\6.8.3\msvc2022_64\bin\qmake.exe
+
+      - name: Build libwebp static
+        shell: pwsh
+        run: |
+          git clone --depth 1 -b v1.4.0 https://chromium.googlesource.com/webm/libwebp libwebp-src
+          cmake -S libwebp-src -B libwebp-build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF `
+            -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF `
+            -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF `
+            -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
+          cmake --build libwebp-build --config Release --target webp --parallel
+          New-Item -ItemType Directory -Force -Path thirdparty/libwebp/lib | Out-Null
+          Get-ChildItem libwebp-build -Recurse -Filter *.lib | Select-Object FullName
+          $lib = Get-ChildItem libwebp-build -Recurse -Filter webp.lib | Select-Object -First 1
+          if (-not $lib) { throw "webp.lib not found" }
+          Copy-Item $lib.FullName thirdparty/libwebp/lib/libwebp.lib
+          Get-ChildItem thirdparty/libwebp/lib
+
+      - name: Configure
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_PREFIX_PATH="C:/Qt/6.8.3/msvc2022_64" `
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --target ShadowLauncher wv2login --parallel
+          Get-ChildItem build/Release | Select-Object Name, Length | Format-Table -AutoSize
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $dist = "dist/ShadowLauncher"
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          Copy-Item -Recurse -Force "build/Release/*" $dist
+          $zip = "ShadowLauncher-$env:TAG-win64.zip"
+          Compress-Archive -Path "$dist/*" -DestinationPath $zip -CompressionLevel Optimal
+          Get-Item $zip | Select-Object Name, Length
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Shadow Launcher ${{ env.TAG }}
+          body: |
+            Automated Windows x64 build from branch `release` (commit `${{ github.sha }}`).
+          files: ShadowLauncher-${{ env.TAG }}-win64.zip
+          generate_release_notes: false
