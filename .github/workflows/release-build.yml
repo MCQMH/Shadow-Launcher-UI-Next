@@ -91,7 +91,13 @@ jobs:
           $dist = "dist/ShadowLauncher"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           Copy-Item -Recurse -Force "build/*" $dist
-          Remove-Item -Recurse -Force "$dist/CMakeFiles" -ErrorAction SilentlyContinue
+          # 去掉构建中间产物，只留运行期需要的文件
+          $junkDirs = @("CMakeFiles",".qt",".rcc",".lupdate","ShadowLauncher_autogen","meta_types","qmltypes")
+          foreach ($d in $junkDirs) { Remove-Item -Recurse -Force "$dist/$d" -ErrorAction SilentlyContinue }
+          $junkFiles = @("build.ninja","CMakeCache.txt","cmake_install.cmake",".ninja_deps",".ninja_log","app.ico")
+          foreach ($f in $junkFiles) { Remove-Item -Force "$dist/$f" -ErrorAction SilentlyContinue }
+          Get-ChildItem $dist -Recurse -Include *.obj,*.pdb,*.ilk,*.exp,*.lib -ErrorAction SilentlyContinue | Remove-Item -Force
+          Get-ChildItem $dist | Select-Object Name | Format-Table -AutoSize
           $zip = "ShadowLauncher-$env:TAG-win64.zip"
           Compress-Archive -Path "$dist/*" -DestinationPath $zip -CompressionLevel Optimal
           Get-Item $zip | Select-Object Name, Length
