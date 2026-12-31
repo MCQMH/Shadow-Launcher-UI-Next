@@ -239,9 +239,10 @@ Item {
             toastHost.show(qsTr("%1（另有 %2 个问题）").arg(errors[0]).arg(errors.length - 1), 5000, "error")
         }
     }
-    // 侧栏只有「完整模式」一种形态。
-    // 曾经按 width < 900 切成图标轨道（Theme.sideWNarrow = 64）：菜单图标与文字锚点对不上，
-    // 而且轨道态下侧栏点击几乎失效 —— 进了「下载进度」页就再也点不回去（影报过）。
+    // 侧栏默认是「完整模式」，可手动折成「图标轨道」（见 sideFolded / SideBar.foldToggled）。
+    // 历史：曾按 width < 900 自动切图标轨道（Theme.sideWNarrow = 64），菜单图标与文字锚点
+    // 对不上、点击几乎失效（进了「下载进度」页就点不回去）。这次的新版是**用户手动切换**，
+    // 并且行高/点击区域整行保留 + 悬停 tooltip 提示功能名，上述两个问题已不再成立。
     // 页面内部的窄屏适配（padding / 字号）另有各自的 narrow，与这里无关，那些保留。
     readonly property bool narrow: false
     readonly property int sideW: Theme.sideW
@@ -295,6 +296,9 @@ Item {
     // 文档、截图、更新节奏跟官网是同一份，也省得打包体积翻倍。
     readonly property string helpDocsUrl: "https://shadowlauncher.cn/docs/"
     readonly property string sponsorUrl: "https://ifdian.net/a/xiaole1173"
+    // MCQMH: 隐藏赞助入口 —— 后端设置是唯一真源，侧栏与关于页都读这一个值
+    readonly property bool sponsorHidden: (root.b && root.b.settings && root.b.settings())
+                                          ? root.b.settings().sponsorHidden : false
     // 资源详情页（从资源库卡片打开）
     property bool resDetailOpen: false
     // 资源详情按"全屏独立页"处理：打开时侧栏收起、页面铺满整窗（与版本页/账户页同一套）
@@ -303,6 +307,8 @@ Item {
     // 如果收起的同一帧就开始，用户会在详情页还半透明时看到身后整片卡片"跳一下"。
     // 所以详情页的收起延后到页面已经完全不透明之后再执行（那一刻重排在纯不透明页后面，看不见）。
     property bool sideNarrowed: false          // 侧栏是否已真正收起（与页面可见性解耦）
+    // MCQMH: 用户手动折叠侧栏（图标轨道 64px，点方框图标切换）
+    property bool sideFolded: false
     // fullOpen：页面是否处于"全屏页"状态（拦住底下页面的交互）
     readonly property bool fullOpen: versionsOpen || accountOpen || resDetailOpen || settingsOpen || prefsOpen
     // sideCollapsed：侧栏是否应该收起。版本页/账户页立刻收；资源详情延后收（见 onResDetailOpenChanged）
@@ -622,8 +628,16 @@ Item {
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: root.sideCollapsed ? 0 : root.sideW
-        narrow: root.narrow
+        // MCQMH: 折叠态宽度走图标轨道（Theme.sideWNarrow），不折叠仍是 208
+        width: root.sideCollapsed ? 0 : (root.sideFolded ? Theme.sideWNarrow : root.sideW)
+        // MCQMH: narrow 改由手动折叠驱动（原本恒为 false，图标轨道进不去）
+        narrow: root.sideFolded
+        // MCQMH: 收起侧栏里的赞助项（用户隐藏了赞助入口时）
+        hideSponsor: root.sponsorHidden
+        // MCQMH: 全屏页收侧栏时不加宽度动画，避免页面重排被拖长
+        foldAnimate: !root.sideCollapsed
+        // MCQMH: 方框图标点击回调，切换折叠态
+        onFoldToggled: root.sideFolded = !root.sideFolded
         hostWindow: root.hostWindow
         // 点击侧栏"下载"进下载页；点其它主项离开（侧栏常驻，页面内不需要返回键）
         onNavActivated: (key) => {

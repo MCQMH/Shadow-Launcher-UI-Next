@@ -31,6 +31,8 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool embeddedLoginEnabled READ embeddedLoginEnabled WRITE setEmbeddedLoginEnabled NOTIFY embeddedLoginChanged)
     Q_PROPERTY(int languageIndex READ languageIndex WRITE setLanguageIndex NOTIFY languageChanged)
     Q_PROPERTY(bool languageChanged READ isLanguageChanged NOTIFY languageChanged)
+    // MCQMH: 隐藏赞助入口（侧栏「赞助」项 + 关于页赞助区块）
+    Q_PROPERTY(bool sponsorHidden READ sponsorHidden WRITE setSponsorHidden NOTIFY generalSettingsChanged)
     Q_PROPERTY(QString customBgPath READ customBgPath WRITE setCustomBgPath NOTIFY customBgChanged)
     Q_PROPERTY(qreal cropX READ cropX WRITE setCropX NOTIFY customBgChanged)
     Q_PROPERTY(qreal cropY READ cropY WRITE setCropY NOTIFY customBgChanged)
@@ -190,6 +192,14 @@ public:
     Q_INVOKABLE QVariantMap deleteVersion(const QString& versionId);
     bool embeddedLoginEnabled() const { return m_embeddedLoginEnabled; }
     Q_INVOKABLE void setEmbeddedLoginEnabled(bool v);
+    // MCQMH: 隐藏赞助入口（用户可在设置→关于里自行隐藏/恢复）
+    bool sponsorHidden() const { return m_sponsorHidden; }
+    Q_INVOKABLE void setSponsorHidden(bool v) {
+        if (m_sponsorHidden == v) return;
+        m_sponsorHidden = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
     int languageIndex() const { return m_languageIndex; }
     Q_INVOKABLE void setLanguageIndex(int idx);
     bool isLanguageChanged() const { return m_languageIndex != m_launchLanguageIndex; }
@@ -399,6 +409,8 @@ private:
     bool m_javaReady = false;
     QString m_gameDir;
     bool m_embeddedLoginEnabled = false;
+    // MCQMH: 隐藏赞助入口
+    bool m_sponsorHidden = false;
 
     int m_languageIndex = 0;
     int m_launchLanguageIndex = 0;

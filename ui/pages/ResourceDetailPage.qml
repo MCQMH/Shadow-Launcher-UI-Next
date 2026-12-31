@@ -70,6 +70,9 @@ Item {
     property var dlQueue: []
     property var pendingJob: null
     property var pendingModpackInstall: null
+    // MCQMH: Mod 安装确认弹窗：点安装前先确认「装的是谁、装到哪」
+    property var pendingModInstall: null
+    property var installTargetInfo: null
     property string modpackInstallName: ""
     property string modpackInstallNameError: ""
     property string modpackInstallError: ""
@@ -105,6 +108,9 @@ Item {
         else {
             page.revealStep = 0
             if (modpackNamePopup) modpackNamePopup.close()
+            // MCQMH: 离页时把安装确认框一并收掉（否则下次进来还挂着上次的待装文件）
+            if (modInstallPopup) modInstallPopup.close()
+            page.pendingModInstall = null
         }
     }
     Timer {
@@ -694,6 +700,82 @@ Item {
         page.downloadFiles()
     }
 
+    // MCQMH: 在已装实例里找「同游戏版本 + 同加载器」且非整合包的目标（决定弹窗里那句「将安装至…」）
+    function findInstallTarget() {
+        if (!page.b || !page.b.versionList) return null
+        var want = String(page.selLoader || "")
+        var list = page.b.versionList
+        for (var i = 0; i < list.length; ++i) {
+            var v = list[i]
+            if (!v || v.isModpack === true) continue
+            if (String(v.mcVersion || "") !== String(page.selGame || "")) continue
+            var lt = String(v.loaderType || "")
+            var isVanilla = (lt.length === 0 || lt === qsTr("原版"))
+            if (want.length > 0 ? (lt !== want) : !isVanilla) continue
+            var gd = String(page.b.getVersionGameDir(v.id) || "").replace(/[\\/]+$/, "")
+            if (gd.length === 0) continue
+            var modsDir = gd + "/mods"
+            // 没有 mods/ 目录就不硬装（后端不会替我们建），退回「另存为」由用户决定落哪
+            if (page.b.dirExists(modsDir) !== true) continue
+            return { id: String(v.id || ""), mc: String(v.mcVersion || ""),
+                     loader: (isVanilla ? "" : lt), modsDir: modsDir, gameDir: gd }
+        }
+        return null
+    }
+
+    // MCQMH: 目的地文案：有实例就是「版本 + 加载器」，没有就说清会走另存为
+    readonly property string installTargetLabel: {
+        var t = page.installTargetInfo
+        if (!t) return ""
+        var ldr = t.loader.length > 0 ? t.loader : qsTr("原版")
+        return t.mc + " + " + ldr
+    }
+
+    // MCQMH: Mod 点安装先弹确认（整合包走命名框，其它类型仍走原下载流程）
+    function requestModInstall() {
+        var v = page.currentFile
+        if (!v || !v.url) { page.status = qsTr("该组合没有可下载文件"); return }
+        page.installTargetInfo = page.findInstallTarget()
+        page.pendingModInstall = {
+            url: v.url,
+            filename: v.filename || page.depFallbackName({ slug: page.slug, version_number: v.version }),
+            size: v.size || 0, sha1: v.sha1 || ""
+        }
+        modInstallPopup.open()
+    }
+
+    // MCQMH: 确认安装：命中实例就直接落到它的 mods/，没命中就退回原来「另存为」
+    function confirmModInstall() {
+        var t = page.installTargetInfo
+        modInstallPopup.close()
+        if (!page.pendingModInstall) return
+        page.pendingModInstall = null
+        if (!t) { page.downloadFiles(); return }
+        page.installToModsDir(t)
+    }
+
+    // MCQMH: 装进实例 mods/（批量模式下不弹保存框，逐条查重由 nextInQueue 负责）
+    function installToModsDir(target) {
+        page.submitted = 0
+        page.missedDeps = []
+        page.skippedExisting = 0
+        page.skippedNames = []
+        page.droppedDups = 0
+        page.dialogBusy = false
+        page.dlQueue = []
+        page.pendingJob = null
+        if (page.depsLoading) { page.status = qsTr("前置还在解析，请稍候"); return }
+        var jobs = page.buildJobs()
+        if (jobs.length === 0) { page.status = qsTr("该组合没有可下载文件"); return }
+        page.planJobs = jobs
+        page.planTotal = jobs.length
+        page.batchMode = true
+        page.targetDir = target.modsDir
+        page.lastDir = target.gameDir
+        page.status = qsTr("正在安装到 %1").arg(page.installTargetLabel)
+        page.startPlan()
+    }
+
     function installModpack() {
         var v = page.currentFile
         if (!page.b || !v || !v.url) {
@@ -1097,6 +1179,138 @@ Item {
         }
     }
 
+    // MCQMH: 「要安装此 Mod 吗？」——安装前把要装的东西和落地位置说清楚
+    Popup {
+        id: modInstallPopup
+        parent: page
+        anchors.centerIn: parent
+        width: Math.min(400, Math.max(0, page.width - 32))
+        modal: true
+        focus: true
+        padding: 0
+        closePolicy: Popup.CloseOnEscape
+        transformOrigin: Item.Center
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.durBase; easing.type: Theme.easeEnter }
+                NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: Theme.durBase; easing.type: Theme.easeEnter }
+            }
+        }
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.durFast; easing.type: Theme.easeExit }
+                NumberAnimation { property: "scale"; from: 1; to: 0.98; duration: Theme.durFast; easing.type: Theme.easeExit }
+            }
+        }
+        background: Rectangle {
+            radius: Theme.rMd
+            color: Theme.bgCard2
+            border.width: 1
+            border.color: Theme.line2
+        }
+        contentItem: Column {
+            width: modInstallPopup.width
+            padding: 18
+            spacing: 12
+
+            Text {
+                text: qsTr("要安装此 Mod 吗？")
+                color: Theme.fg
+                font.family: Theme.fontFamily
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+            }
+
+            Row {
+                spacing: 12
+                width: parent.width - 36
+
+                Rectangle {
+                    width: 44
+                    height: 44
+                    radius: Theme.rSm
+                    color: Theme.bgInput
+                    clip: true
+                    Image {
+                        anchors.fill: parent
+                        visible: (page.item.icon || "").length > 0
+                        source: page.item.icon || ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: (page.item.icon || "").length === 0
+                        text: ((page.item.zh || page.item.title || "?").charAt(0) || "?").toUpperCase()
+                        color: Theme.fg3
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 18
+                        font.weight: Font.DemiBold
+                    }
+                }
+
+                Column {
+                    width: parent.width - 56
+                    spacing: 3
+                    Text {
+                        width: parent.width
+                        text: (page.item.zh && page.item.zh.length > 0) ? page.item.zh : (page.item.title || "")
+                        color: Theme.fg
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        width: parent.width
+                        visible: text.length > 0
+                        text: page.item.desc || ""
+                        color: Theme.fg2
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 11
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+
+            Text {
+                width: parent.width - 36
+                // 命中实例就报「版本 + 加载器」；没命中必须说清会走另存为，不能假装已经知道装哪
+                text: page.installTargetLabel.length > 0
+                      ? qsTr("将安装至「%1」").arg(page.installTargetLabel)
+                      : qsTr("没有找到匹配的实例，接下来由你选择保存位置")
+                color: page.installTargetLabel.length > 0 ? Theme.fg2 : Theme.fg3
+                font.family: Theme.fontFamily
+                font.pixelSize: 11
+                wrapMode: Text.Wrap
+            }
+
+            Row {
+                spacing: 8
+                SButton {
+                    kind: 1
+                    height: 32
+                    radius: 2
+                    text: qsTr("取消")
+                    onClicked: {
+                        page.pendingModInstall = null
+                        modInstallPopup.close()
+                    }
+                }
+                SButton {
+                    kind: 0
+                    height: 32
+                    radius: 2
+                    text: qsTr("安装")
+                    enabled: page.pendingModInstall !== null && page.currentFile !== null
+                    onClicked: page.confirmModInstall()
+                }
+            }
+        }
+    }
+
     FileDialog {
         id: saveDialog
         fileMode: FileDialog.SaveFile
@@ -1364,7 +1578,8 @@ Item {
                     text: page.kind === "modpack" ? qsTr("安装整合包")
                           : page.reqCount > 0 ? qsTr("下载 %1 个文件").arg(page.reqCount + 1) : qsTr("下载")
                     enabled: page.currentFile !== null && (page.kind !== "modpack" || (page.b && !page.b.modpackBusy))
-                    onClicked: page.installAll()
+                    // MCQMH: Mod 先弹安装确认（说清装到哪个实例），其余类型保持原流程
+                    onClicked: page.kind === "mod" ? page.requestModInstall() : page.installAll()
                 }
                 SButton {
                     visible: page.kind === "modpack"

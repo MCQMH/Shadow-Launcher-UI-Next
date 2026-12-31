@@ -2096,6 +2096,30 @@
         <translation>%1：%2，已略過</translation>
     </message>
 
+    <message>
+        <source>要安装此 Mod 吗？</source>
+        <translation>要安裝此 Mod 嗎？</translation>
+    </message>
+    <message>
+        <source>将安装至「%1」</source>
+        <translation>將安裝至「%1」</translation>
+    </message>
+    <message>
+        <source>没有找到匹配的实例，接下来由你选择保存位置</source>
+        <translation>找不到相符的執行個體，接下來由你選擇儲存位置</translation>
+    </message>
+    <message>
+        <source>正在安装到 %1</source>
+        <translation>正在安裝到 %1</translation>
+    </message>
+    <message>
+        <source>安装</source>
+        <translation>安裝</translation>
+    </message>
+    <message>
+        <source>原版</source>
+        <translation>原版</translation>
+    </message>
 </context>
 <context>
     <name>ResourcePage</name>
@@ -2481,6 +2505,46 @@
         <location filename="../ui/pages/SetAboutPane.qml" line="278"/>
         <source>感谢 爱发电用户_Wa3G 为本启动器赞助了19元！</source>
         <translation>感謝 愛發電用戶_Wa3G 為本啟動器贊助了19元！</translation>
+    </message>
+    <message>
+        <source>隐藏赞助入口</source>
+        <translation>隱藏贊助入口</translation>
+    </message>
+    <message>
+        <source>赞助入口已隐藏</source>
+        <translation>贊助入口已隱藏</translation>
+    </message>
+    <message>
+        <source>侧栏的「赞助」项已不显示，随时可以在这里恢复。</source>
+        <translation>側欄的「贊助」項已不顯示，隨時可以在這裡恢復。</translation>
+    </message>
+    <message>
+        <source>隐藏侧栏的「赞助」项与这里的赞助区块。</source>
+        <translation>隱藏側欄的「贊助」項與這裡的贊助區塊。</translation>
+    </message>
+    <message>
+        <source>恢复</source>
+        <translation>恢復</translation>
+    </message>
+    <message>
+        <source>隐藏</source>
+        <translation>隱藏</translation>
+    </message>
+    <message>
+        <source>真要隐藏吗？</source>
+        <translation>真要隱藏嗎？</translation>
+    </message>
+    <message>
+        <source>隐藏后侧栏的「赞助」项会消失，关于页也不再显示赞助区块。想做点别的可以，不过这个入口是作者花了不少功夫做的 —— 要是它帮到过你，留个位置也挺好 &gt;_&lt;</source>
+        <translation>隱藏後側欄的「贊助」項會消失，關於頁也不再顯示贊助區塊。想做點別的可以，不過這個入口是作者花了不少功夫做的 —— 要是它幫到過你，留個位置也挺好 &gt;_&lt;</translation>
+    </message>
+    <message>
+        <source>已隐藏赞助入口，可在设置里恢复</source>
+        <translation>已隱藏贊助入口，可在設定裡恢復</translation>
+    </message>
+    <message>
+        <source>已恢复赞助入口</source>
+        <translation>已恢復贊助入口</translation>
     </message>
 </context>
 <context>
@@ -8417,6 +8481,16 @@
         <location filename="../ui/SideBar.qml" line="49"/>
         <source>赞助</source>
         <translation>贊助</translation>
+    </message>
+    <message>
+        <location filename="../ui/SideBar.qml" line="186"/>
+        <source>收起侧栏</source>
+        <translation>收起側欄</translation>
+    </message>
+    <message>
+        <location filename="../ui/SideBar.qml" line="186"/>
+        <source>展开侧栏</source>
+        <translation>展開側欄</translation>
     </message>
 </context>
 <context>

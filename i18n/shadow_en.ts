@@ -2096,6 +2096,30 @@
         <translation>%1: %2, skipped</translation>
     </message>
 
+    <message>
+        <source>要安装此 Mod 吗？</source>
+        <translation>Install this mod?</translation>
+    </message>
+    <message>
+        <source>将安装至「%1」</source>
+        <translation>Install to "%1"</translation>
+    </message>
+    <message>
+        <source>没有找到匹配的实例，接下来由你选择保存位置</source>
+        <translation>No matching instance found; you'll pick where to save the file next.</translation>
+    </message>
+    <message>
+        <source>正在安装到 %1</source>
+        <translation>Installing to %1</translation>
+    </message>
+    <message>
+        <source>安装</source>
+        <translation>Install</translation>
+    </message>
+    <message>
+        <source>原版</source>
+        <translation>Vanilla</translation>
+    </message>
 </context>
 <context>
     <name>ResourcePage</name>
@@ -2481,6 +2505,46 @@
         <location filename="../ui/pages/SetAboutPane.qml" line="278"/>
         <source>感谢 爱发电用户_Wa3G 为本启动器赞助了19元！</source>
         <translation>Thanks to 爱发电 user_Wa3G for sponsoring this launcher with 19 yuan!</translation>
+    </message>
+    <message>
+        <source>隐藏赞助入口</source>
+        <translation>Hide sponsor entry</translation>
+    </message>
+    <message>
+        <source>赞助入口已隐藏</source>
+        <translation>Sponsor entry hidden</translation>
+    </message>
+    <message>
+        <source>侧栏的「赞助」项已不显示，随时可以在这里恢复。</source>
+        <translation>The Sponsor item is no longer shown in the sidebar; you can restore it here anytime.</translation>
+    </message>
+    <message>
+        <source>隐藏侧栏的「赞助」项与这里的赞助区块。</source>
+        <translation>Hide the Sponsor item in the sidebar and the sponsor block here.</translation>
+    </message>
+    <message>
+        <source>恢复</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>隐藏</source>
+        <translation>Hide</translation>
+    </message>
+    <message>
+        <source>真要隐藏吗？</source>
+        <translation>Really hide it?</translation>
+    </message>
+    <message>
+        <source>隐藏后侧栏的「赞助」项会消失，关于页也不再显示赞助区块。想做点别的可以，不过这个入口是作者花了不少功夫做的 —— 要是它帮到过你，留个位置也挺好 &gt;_&lt;</source>
+        <translation>Once hidden, the Sponsor item disappears from the sidebar and the sponsor block is gone from the About page. Your call, of course — but this entry took the author a fair bit of work, so if it ever helped you, keeping it around is nice too &gt;_&lt;</translation>
+    </message>
+    <message>
+        <source>已隐藏赞助入口，可在设置里恢复</source>
+        <translation>Sponsor entry hidden; you can restore it in Settings.</translation>
+    </message>
+    <message>
+        <source>已恢复赞助入口</source>
+        <translation>Sponsor entry restored</translation>
     </message>
 </context>
 <context>
@@ -8417,6 +8481,16 @@
         <location filename="../ui/SideBar.qml" line="49"/>
         <source>赞助</source>
         <translation>Sponsor</translation>
+    </message>
+    <message>
+        <location filename="../ui/SideBar.qml" line="186"/>
+        <source>收起侧栏</source>
+        <translation>Collapse sidebar</translation>
+    </message>
+    <message>
+        <location filename="../ui/SideBar.qml" line="186"/>
+        <source>展开侧栏</source>
+        <translation>Expand sidebar</translation>
     </message>
 </context>
 <context>

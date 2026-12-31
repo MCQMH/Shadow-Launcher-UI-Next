@@ -182,6 +182,8 @@ void SettingsBackend::loadSettings()
     m_maxMemoryMB = qBound(m_minMemoryMB, s.value(QStringLiteral("memory/maxMB"), 2048).toInt(), 32768);
     m_autoMemory = s.value(QStringLiteral("memory/autoMemory"), true).toBool();
     m_embeddedLoginEnabled = s.value(QStringLiteral("general/embeddedLogin"), false).toBool();
+    // MCQMH: 隐藏赞助入口
+    m_sponsorHidden = s.value(QStringLiteral("general/sponsorHidden"), false).toBool();
     // 0=简体 1=繁体(港澳) 2=繁体(台湾) 3=English；这四项都有词条。
     // 越界值一律夹进 0..3（负数→0、超大→3），否则 UI 下拉与后端语义会错位。
     // 注：main_release.cpp:514 读同一个键时也夹 0..3，两处必须一致。
@@ -370,6 +372,8 @@ void SettingsBackend::saveSettings()
     s.setValue(QStringLiteral("memory/maxMB"), m_maxMemoryMB);
     s.setValue(QStringLiteral("memory/autoMemory"), m_autoMemory);
     s.setValue(QStringLiteral("general/embeddedLogin"), m_embeddedLoginEnabled);
+    // MCQMH: 隐藏赞助入口
+    s.setValue(QStringLiteral("general/sponsorHidden"), m_sponsorHidden);
     s.setValue(QStringLiteral("general/languageIndex"), m_languageIndex);
     s.setValue(QStringLiteral("general/lastVersion"), m_lastLaunchedVersion);
     s.setValue(QStringLiteral("general/lastSelectedVersion"), m_lastSelectedVersion);
