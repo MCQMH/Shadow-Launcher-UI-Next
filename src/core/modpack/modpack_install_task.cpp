@@ -289,10 +289,8 @@ void ModpackInstallTask::runParse()
             }
             if (m_iso) {
                 m_resourceDir = m_iso->getVersionGameDir(m_targetName);
-                if (m_resourceDir.isEmpty()) m_resourceDir = m_gameDir;
-            } else {
-                m_resourceDir = m_gameDir;
             }
+            if (m_resourceDir.isEmpty()) m_resourceDir = m_versionDir;
             QDir().mkpath(m_resourceDir);
             onParsed(true, error);
         }, Qt::QueuedConnection);
@@ -319,12 +317,12 @@ void ModpackInstallTask::onParsed(bool ok, const QString& error)
         emit logLine(tr("注意：%1").arg(m_meta.summary));
     emit logLine(tr("目标版本目录: %1").arg(m_versionDir));
     emit logLine(tr("资源写入目录（版本隔离%1）: %2")
-        .arg(m_iso && m_iso->isEnabled() ? tr("开启") : tr("关闭"), m_resourceDir));
+        .arg(m_iso && m_iso->isVersionIsolated(m_targetName) ? tr("开启") : tr("关闭"), m_resourceDir));
 
     // 纯原版 + 本机已装该 vanilla：复制路径会把源版本目录（含可能的 game/）整体复制到目标。
     // 此时目标 game/ 的存在性取决于源目录结构——预判并重定向资源目录，
     // 避免「mods 写在版本根目录、启动器却读 game/」的结构错位。
-    if (m_meta.loaderType.isEmpty() && m_iso && m_iso->isEnabled()
+    if (m_meta.loaderType.isEmpty() && m_iso && m_iso->isVersionIsolated(m_targetName)
         && m_vb && m_vb->versionManager()
         && m_vb->versionManager()->isInstalled(m_meta.mcVersion)) {
         const QString src = m_vb->versionManager()->getVersionPath(m_meta.mcVersion);
@@ -411,7 +409,7 @@ void ModpackInstallTask::runExtract()
                         }
                     },
                     [resourceDir, versionDir](const QString& relative) {
-                        // 即使关闭版本隔离，包内 Java 也只属于本版本，不能覆盖共享目录或 java_cache。
+                        // 包内 Java 只属于目标版本（兼容外部目录的原布局）。
                         const auto slash = relative.indexOf(QLatin1Char('/'));
                         const bool javaDir = slash > 0 && VersionJava::isRuntimeFolder(relative.left(slash));
                         return javaDir ? versionDir : resourceDir;

@@ -21,6 +21,7 @@
 #include <QUrl>
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -106,8 +107,6 @@ SettingsBackend::SettingsBackend(QObject* parent)
 {
     // Create VersionIsolation (game dir set later)
     m_isolation = new VersionIsolation(this);
-    connect(m_isolation, &VersionIsolation::isolationChanged,
-            this, &SettingsBackend::isolationChanged);
 
     // Game dir is set later by ShadowBackend via setMinecraftDir()
     
@@ -1241,29 +1240,43 @@ void SettingsBackend::setVersionMemoryManualMB(const QString& versionId, int mb)
 
 // ── Per-version Java/launch overrides ──
 
+QString SettingsBackend::versionJavaSettingsGroup(const QString& versionId) const
+{
+    if (m_gameDir.isEmpty() || !isSafeVersionId(versionId)) return {};
+    const QFileInfo root(m_gameDir);
+    const QString canonical = root.canonicalFilePath();
+    const QString normalized = javaPathKey(canonical.isEmpty() ? root.absoluteFilePath() : canonical);
+    const QByteArray hash = QCryptographicHash::hash(normalized.toUtf8(), QCryptographicHash::Sha256).toHex();
+    return QStringLiteral("versionJava/") + QString::fromLatin1(hash) + QLatin1Char('/') + versionId;
+}
+
 int SettingsBackend::versionJavaMode(const QString& versionId) const
 {
+    const QString group = versionJavaSettingsGroup(versionId);
+    if (group.isEmpty()) return 0;
     QSettings s(QCoreApplication::organizationName(),
                 QCoreApplication::applicationName());
-    return s.value(QStringLiteral("versionLaunch/") + versionId + QStringLiteral("/javaMode"), 0).toInt();
+    return s.value(group + QStringLiteral("/javaMode"), 0).toInt();
 }
 void SettingsBackend::setVersionJavaMode(const QString& versionId, int mode)
 {
-    if (!isSafeVersionId(versionId)) return;   // 防键空间污染 / 路径越界
+    const QString group = versionJavaSettingsGroup(versionId);
+    if (group.isEmpty()) return;
     QSettings s(QCoreApplication::organizationName(),
                 QCoreApplication::applicationName());
-    s.setValue(QStringLiteral("versionLaunch/") + versionId + QStringLiteral("/javaMode"), mode);
+    s.setValue(group + QStringLiteral("/javaMode"), mode);
     s.sync();
     emit versionJavaChanged(versionId);
 }
 
 bool SettingsBackend::setVersionJavaChoice(const QString& versionId, int mode, const QString& path)
 {
-    if (!isSafeVersionId(versionId) || (mode != 0 && mode != 2 && mode != 3)) return false;
+    const QString group = versionJavaSettingsGroup(versionId);
+    if (group.isEmpty() || (mode != 0 && mode != 2 && mode != 3)) return false;
     const QFileInfo file(path);
     if (mode == 2 && !VersionJava::isJavaExecutable(path)) return false;
     QSettings s(QCoreApplication::organizationName(), QCoreApplication::applicationName());
-    s.beginGroup(QStringLiteral("versionLaunch/") + versionId);
+    s.beginGroup(group);
     s.setValue(QStringLiteral("javaMode"), mode);
     if (mode == 2) s.setValue(QStringLiteral("javaPath"), file.absoluteFilePath());
     else s.remove(QStringLiteral("javaPath"));
@@ -1295,12 +1308,12 @@ SettingsBackend::VersionJavaPlan SettingsBackend::versionJavaPlan(const QString&
     VersionJavaPlan plan;
     if (!isSafeVersionId(versionId) || m_gameDir.isEmpty()) return plan;
     // 原选项 1（版本内）与新的自动模式一致。旧的手动模式没有路径时也按自动处理。
-    const int mode = versionJavaMode(versionId);
+    QSettings s(QCoreApplication::organizationName(), QCoreApplication::applicationName());
+    s.beginGroup(versionJavaSettingsGroup(versionId));
+    const int mode = s.value(QStringLiteral("javaMode"), 0).toInt();
     plan.followGlobal = mode == 3;
     if (mode == 2) {
-        QSettings s(QCoreApplication::organizationName(), QCoreApplication::applicationName());
-        plan.selected = s.value(QStringLiteral("versionLaunch/") + versionId
-                                + QStringLiteral("/javaPath")).toString();
+        plan.selected = s.value(QStringLiteral("javaPath")).toString();
     }
     const QString root = QDir(m_gameDir).filePath(QStringLiteral("versions/") + versionId);
     QSet<QString> seen;
@@ -1349,10 +1362,13 @@ SettingsBackend::VersionJavaPlan SettingsBackend::versionJavaPlan(const QString&
     return plan;
 }
 
-QString SettingsBackend::probeVersionJava(const QStringList& paths, int required, QString* failure)
+QString SettingsBackend::probeVersionJava(const QStringList& paths, int required, QString* failure,
+                                          const std::atomic_bool* cancelled)
 {
     for (const auto& path : paths) {
-        const JavaInfo info = getJavaInfo(path, failure);
+        if (cancelled && cancelled->load()) return {};
+        const JavaInfo info = getJavaInfo(path, failure, cancelled);
+        if (cancelled && cancelled->load()) return {};
         if (VersionJava::compatible(info.major, required)) {
             if (failure) failure->clear();
             return info.path;
@@ -1677,15 +1693,6 @@ void SettingsBackend::setMinecraftDir(const QString& dir)
     }
 }
 
-void SettingsBackend::setIsolationEnabled(bool enabled)
-{
-    m_isolation->setEnabled(enabled);
-    emit logMessage(enabled
-        ? tr("版本隔离已开启 — 各版本拥有独立的存档/截图/配置")
-        : tr("版本隔离已关闭 — 所有版本共享游戏目录"));
-    // isolationChanged signal is emitted by VersionIsolation
-}
-
 void SettingsBackend::migrateVersionToIsolated(const QString& versionId)
 {
     bool ok = m_isolation->migrateToIsolated(versionId);
@@ -1699,11 +1706,6 @@ void SettingsBackend::migrateVersionToIsolated(const QString& versionId)
 QString SettingsBackend::getVersionGameDir(const QString& versionId) const
 {
     return m_isolation->getVersionGameDir(versionId);
-}
-
-bool SettingsBackend::isolationEnabled() const
-{
-    return m_isolation->isEnabled();
 }
 
 void SettingsBackend::setIsolationGameDir(const QString& dir)
@@ -2060,7 +2062,8 @@ bool SettingsBackend::tryAddJavaResult(const QString& exePath,
     return true;
 }
 
-SettingsBackend::JavaInfo SettingsBackend::getJavaInfo(const QString& exePath, QString* reason)
+SettingsBackend::JavaInfo SettingsBackend::getJavaInfo(const QString& exePath, QString* reason,
+                                                       const std::atomic_bool* cancelled)
 {
     JavaInfo info;
     info.path = exePath;
@@ -2073,11 +2076,24 @@ SettingsBackend::JavaInfo SettingsBackend::getJavaInfo(const QString& exePath, Q
         return info;
     }
 
+    if (cancelled && cancelled->load()) return info;
     QProcess proc;
     proc.start(exePath, QStringList() << QStringLiteral("-version"));
-    if (!proc.waitForFinished(10000)) {
+    bool finished = false;
+    if (cancelled) {
+        QElapsedTimer timer;
+        timer.start();
+        while (!cancelled->load() && timer.elapsed() < 10000) {
+            finished = proc.waitForFinished(100);
+            if (finished || proc.state() == QProcess::NotRunning) break;
+        }
+    } else {
+        finished = proc.waitForFinished(10000);
+    }
+    if (!finished || (cancelled && cancelled->load())) {
         proc.kill();
         proc.waitForFinished(1000);
+        if (cancelled && cancelled->load()) return info;
         // 32 位 exe 在 64 位系统上会立刻退出 / 起不来，这里给一句更可行动的原因。
         fail(tr("运行 java -version 超时或无法启动（32 位 Java 在这个系统上跑不了，也可能文件已损坏）"));
         return info;

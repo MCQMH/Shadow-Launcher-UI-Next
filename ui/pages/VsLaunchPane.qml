@@ -97,6 +97,7 @@ Item {
 
     Connections {
         target: pane.s
+        function onGameDirChanged() { pane.refreshJava() }
         function onJavaPathChanged() { pane.refreshJava() }
         function onVersionJavaChanged(vid) { if (vid === pane.versionId) pane.refreshJava() }
     }

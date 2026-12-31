@@ -7,6 +7,8 @@
 #include <QVariantMap>
 #include <QList>
 #include <QtConcurrent>
+#include <atomic>
+#include <memory>
 #include "core/step_pipeline.h"
 
 namespace ShadowLauncher {
@@ -153,7 +155,8 @@ public:
     void setJavaMatcher(JavaMatcherFn fn) { m_javaMatcher = std::move(fn); }
     /// 异步验证版本 Java。无可用项时刷新全局列表，回传空路径以继续原有匹配 / 安装。
     using JavaRefreshDone = std::function<void(QString path, QString reason)>;
-    using JavaRefreshFn = std::function<void(const QString&, JavaRefreshDone onDone)>;
+    using JavaRefreshFn = std::function<void(const QString&, std::shared_ptr<std::atomic_bool> cancelled,
+                                             JavaRefreshDone onDone)>;
     void setJavaRefresher(JavaRefreshFn fn) { m_javaRefreshFn = std::move(fn); }
     /// 请求在启动状态机内自动安装指定版本 Java（由 ShadowBackend 在 Java 匹配失败时设置）
     void setJavaAutoInstallRequest(int major) { m_javaAutoInstallMajor = major; }
@@ -355,6 +358,7 @@ private:
     bool m_javaInstallFailed = false;    // 安装失败标志（避免重入）
     bool m_javaListRefreshed = false;    // Step 1 本轮已刷新列表（防重复刷新）
     quint64 m_javaCheckEpoch = 0;
+    std::shared_ptr<std::atomic_bool> m_javaProbeCancelled;
     bool m_authlibProbed = false;        // Step 5 本轮已探测外置服务器（异步，防重复）
     bool m_authlibArgAdded = false;      // javaagent 参数只注入一次（异步恢复会二次进入本步）
 

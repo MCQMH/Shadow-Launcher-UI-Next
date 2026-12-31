@@ -221,12 +221,16 @@ ShadowBackend::ShadowBackend(QObject* parent)
     m_launch->setJavaMatcher([this](int required) {
         return m_settings->globalJavaForLaunch(required);
     });
-    m_launch->setJavaRefresher([this](const QString& id, LaunchBackend::JavaRefreshDone done) {
+    m_launch->setJavaRefresher([this](const QString& id, std::shared_ptr<std::atomic_bool> cancelled,
+                                      LaunchBackend::JavaRefreshDone done) {
         const int required = requiredJavaMajor(id);
         const auto plan = m_settings->versionJavaPlan(id, required);
-        const auto refreshGlobal = [this, done](const QString& reason) {
+        const auto refreshGlobal = [this, done, cancelled](const QString& reason) {
+            if (cancelled->load()) return;
             connect(m_settings, &SettingsBackend::javaScanFinished, this,
-                    [done, reason]() { done({}, reason); }, Qt::SingleShotConnection);
+                    [done, reason, cancelled]() {
+                        if (!cancelled->load()) done({}, reason);
+                    }, Qt::SingleShotConnection);
             m_settings->scanJavaInstallations();
         };
         if (plan.preferred.isEmpty()) {
@@ -236,15 +240,16 @@ ShadowBackend::ShadowBackend(QObject* parent)
         // 只在用户启动时运行版本里的 -version；探测失败不阻断原来的全局匹配和自动安装。
         using Result = QPair<QString, QString>;
         auto* watcher = new QFutureWatcher<Result>(this);
-        connect(watcher, &QFutureWatcher<Result>::finished, this, [watcher, done, refreshGlobal, reason = plan.reason]() {
+        connect(watcher, &QFutureWatcher<Result>::finished, this, [watcher, done, refreshGlobal, cancelled, reason = plan.reason]() {
             const auto [path, failure] = watcher->result();
             watcher->deleteLater();
+            if (cancelled->load()) return;
             if (path.isEmpty()) refreshGlobal(tr("%1，回退到全局设置").arg(failure));
             else done(path, reason);
         });
-        watcher->setFuture(QtConcurrent::run([paths = plan.preferred, required]() {
+        watcher->setFuture(QtConcurrent::run([paths = plan.preferred, required, cancelled]() {
             QString failure;
-            const QString path = SettingsBackend::probeVersionJava(paths, required, &failure);
+            const QString path = SettingsBackend::probeVersionJava(paths, required, &failure, cancelled.get());
             return Result(path, failure);
         }));
     });
@@ -332,8 +337,6 @@ ShadowBackend::ShadowBackend(QObject* parent)
             this, &ShadowBackend::onApplyForeignFolder);
     connect(m_mcFolder, &MinecraftFolderBackend::revertRequested,
             this, &ShadowBackend::onRevertForeignFolder);
-    connect(m_mcFolder, &MinecraftFolderBackend::foreignChanged,
-            this, &ShadowBackend::isolationChanged);  // 外部形态变化 → UI 隔离开关刷新
 
     syncPlayerName();
     bp("IconCache");
@@ -479,8 +482,6 @@ ShadowBackend::ShadowBackend(QObject* parent)
             this, &ShadowBackend::memorySettingsChanged);
     connect(m_settings, &SettingsBackend::generalSettingsChanged,
             this, &ShadowBackend::generalSettingsChanged);
-    connect(m_settings, &SettingsBackend::isolationChanged,
-            this, &ShadowBackend::isolationChanged);
     connect(m_settings, &SettingsBackend::embeddedLoginChanged,
             this, &ShadowBackend::embeddedLoginChanged);
     connect(m_settings, &SettingsBackend::customBgChanged,
@@ -1281,13 +1282,6 @@ int ShadowBackend::recommendMemoryForVersion(const QString& versionId)
     return m_launch->getAutoMemoryForVersion(versionId);
 }
 
-
-bool ShadowBackend::isolationEnabled() const {
-    // 外部 .minecraft 目录：报告实际解析形态（版本隔离→true，共享/混合→false）
-    if (m_mcFolder && m_mcFolder->isForeignActive())
-        return m_mcFolder->effectiveIsolation();
-    return m_isolationEnabled;
-}
 
 int ShadowBackend::fileDownloadSource() const { return m_settings->fileDownloadSource(); }
 void ShadowBackend::setFileDownloadSource(int v) { m_settings->setFileDownloadSource(v); emit downloadSettingsChanged(); }
@@ -2497,17 +2491,6 @@ void ShadowBackend::setMaxMemory(int mb) {
     m_settings->setMaxMemory(mb);
 }
 
-void ShadowBackend::setIsolationEnabled(bool enabled) {
-    // 外部目录：版本隔离状态由原布局决定，不允许切换（避免破坏导入目录）
-    if (m_mcFolder && m_mcFolder->isForeignActive()) {
-        emit logMessage(tr("外部 .minecraft 遵循原布局，不可切换版本隔离"));
-        emit isolationChanged();
-        return;
-    }
-    m_isolationEnabled = enabled;
-    m_settings->setIsolationEnabled(enabled);
-}
-
 QString ShadowBackend::getVersionGameDir(const QString& versionId) const {
     return m_settings->getVersionGameDir(versionId);
 }
@@ -2543,7 +2526,6 @@ void ShadowBackend::onApplyForeignFolder(const QString& root, int layout)
         qobject_cast<ModpackImporter*>(m_modpackImporter)->setGameDir(root);
 
     emit gameDirChanged();
-    emit isolationChanged();
     emit logMessage(tr("已切换到外部 .minecraft: %1").arg(root));
 }
 
@@ -2552,7 +2534,7 @@ void ShadowBackend::onRevertForeignFolder()
     const QString defaultDir = QCoreApplication::applicationDirPath()
                                + QStringLiteral("/.minecraft");
 
-    // 回到传统行为（由版本隔离开关控制，默认隔离）
+    // 回到启动器自有目录（始终隔离）
     m_settings->isolation()->setFolderLayout(MinecraftLayout::Unknown);
 
     m_app->setGameDir(defaultDir);
@@ -2567,7 +2549,6 @@ void ShadowBackend::onRevertForeignFolder()
         qobject_cast<ModpackImporter*>(m_modpackImporter)->setGameDir(defaultDir);
 
     emit gameDirChanged();
-    emit isolationChanged();
     emit logMessage(tr("已恢复默认游戏目录: %1").arg(defaultDir));
 }
 

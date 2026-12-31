@@ -107,6 +107,7 @@ LaunchBackend::LaunchBackend(QObject* parent)
 
 LaunchBackend::~LaunchBackend()
 {
+    if (m_javaProbeCancelled) m_javaProbeCancelled->store(true);
     // Clean up all running launchers
     killGameProcess();
 }
@@ -160,6 +161,8 @@ void LaunchBackend::launch(const QString& versionId, const QString& username,
     m_cancelled = false;
     m_launchProgress = 0;
     m_javaListRefreshed = false;   // 新一轮启动：Step 1 重新刷新 Java 列表
+    if (m_javaProbeCancelled) m_javaProbeCancelled->store(true);
+    m_javaProbeCancelled.reset();
     ++m_javaCheckEpoch;
     m_authlibProbed = false;       // 新一轮启动：重新探测外置服务器
     m_authlibArgAdded = false;     // 避免 javaagent 参数被注入两次
@@ -204,6 +207,7 @@ void LaunchBackend::cancelLaunch()
 {
     qCDebug(logLaunch) << "[PROCESS] cancelLaunch() called";
     m_cancelled = true;
+    if (m_javaProbeCancelled) m_javaProbeCancelled->store(true);
     if (m_demoTimer) m_demoTimer->stop();
     m_demoFailMode = false;
     m_demoForceOnline = false;
@@ -1440,8 +1444,11 @@ void LaunchBackend::runNextCheck()
             m_checkTimer->stop();   // 暂停状态机，等刷新完成
             emit launchCheckProgress(tr("正在检测 Java 环境..."));
             qCInfo(logLaunch) << QStringLiteral("[启动] 刷新 Java 列表...");
-            m_javaRefreshFn(m_pendingVersionId, [this, epoch = m_javaCheckEpoch](QString path, QString reason) {
+            m_javaProbeCancelled = std::make_shared<std::atomic_bool>(false);
+            m_javaRefreshFn(m_pendingVersionId, m_javaProbeCancelled,
+                            [this, epoch = m_javaCheckEpoch](QString path, QString reason) {
                 if (m_cancelled || epoch != m_javaCheckEpoch) return;
+                m_javaProbeCancelled.reset();
                 m_pendingJavaPath = path;
                 m_javaReason = reason;
                 qCInfo(logLaunch) << QStringLiteral("[启动] Java 列表刷新完成，继续检查");

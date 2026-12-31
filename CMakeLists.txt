@@ -885,6 +885,7 @@ if(SHADOW_BUILD_MODPACK_SELFTEST)
     add_executable(IsoGdTest
         tests/test_isogd.cpp
         src/core/version_isolation.cpp
+        src/core/minecraft_layout.cpp
         src/utils/logger.cpp
     )
     target_include_directories(IsoGdTest PRIVATE src)

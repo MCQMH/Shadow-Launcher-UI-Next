@@ -11,6 +11,7 @@
 #include <QHash>
 #include <QTimer>
 #include <QMutex>
+#include <atomic>
 
 #include "../utils/types.h"
 
@@ -27,7 +28,6 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(int maxMemoryMB READ maxMemoryMB NOTIFY memorySettingsChanged)
     Q_PROPERTY(bool autoMemoryEnabled READ autoMemoryEnabled WRITE setAutoMemoryEnabled NOTIFY memorySettingsChanged)
     Q_PROPERTY(bool javaReady READ isJavaReady NOTIFY javaPathChanged)
-    Q_PROPERTY(bool isolationEnabled READ isolationEnabled NOTIFY isolationChanged)
     Q_PROPERTY(bool embeddedLoginEnabled READ embeddedLoginEnabled WRITE setEmbeddedLoginEnabled NOTIFY embeddedLoginChanged)
     Q_PROPERTY(int languageIndex READ languageIndex WRITE setLanguageIndex NOTIFY languageChanged)
     Q_PROPERTY(bool languageChanged READ isLanguageChanged NOTIFY languageChanged)
@@ -119,7 +119,8 @@ public:
     };
     VersionJavaPlan versionJavaPlan(const QString& versionId, int required) const;
     QString globalJavaForLaunch(int required) const;
-    static QString probeVersionJava(const QStringList& paths, int required, QString* failure = nullptr);
+    static QString probeVersionJava(const QStringList& paths, int required, QString* failure = nullptr,
+                                    const std::atomic_bool* cancelled = nullptr);
     Q_INVOKABLE int versionJvmArgsMode(const QString& versionId) const;
     Q_INVOKABLE void setVersionJvmArgsMode(const QString& versionId, int mode);
     Q_INVOKABLE QString versionJvmArgs(const QString& versionId) const;
@@ -192,10 +193,8 @@ public:
     /// 最近一次 add/remove/select 失败的本地化原因（成功或被取消时为空）
     Q_INVOKABLE QString lastJavaError() const { return m_javaLastError; }
     void setMinecraftDir(const QString& dir);
-    Q_INVOKABLE void setIsolationEnabled(bool enabled);
     Q_INVOKABLE void migrateVersionToIsolated(const QString& versionId);
     Q_INVOKABLE QString getVersionGameDir(const QString& versionId) const;
-    Q_INVOKABLE bool isolationEnabled() const;
     Q_INVOKABLE void openGameDir();
     Q_INVOKABLE bool openVersionDir(const QString& versionId);
     Q_INVOKABLE QVariantMap checkVersionDeletion(const QString& versionId) const;
@@ -333,7 +332,6 @@ signals:
     void memorySettingsChanged();
     void generalSettingsChanged();
     void gameDirChanged();
-    void isolationChanged();
     void embeddedLoginChanged();
 
     void languageChanged();
@@ -382,6 +380,7 @@ private:
     void saveJavaRemovedPaths();
     /// 路径归一化：绝对路径 + cleanPath + 统一小写比较用的 key（保留原始大小写用于显示）
     static QString javaPathKey(const QString& path);
+    QString versionJavaSettingsGroup(const QString& versionId) const;
     /// 把一条已校验过的 JavaInfo 记进手动列表（同 bin 目录去重，不落盘、不重建列表）
     void addJavaPathInternal(const JavaInfo& info);
     void setJavaLastError(const QString& err);
@@ -391,7 +390,8 @@ private:
     QVector<JavaInfo> findAllJava();
     /// 读 java -version 拿主版本。reason 非空时写入**本地化**的失败原因
     /// （文件不在 / 不是 64 位 / 进程起不来 / 输出解析不到），供界面说明为什么拒绝。
-    static JavaInfo getJavaInfo(const QString& exePath, QString* reason = nullptr);
+    static JavaInfo getJavaInfo(const QString& exePath, QString* reason = nullptr,
+                                const std::atomic_bool* cancelled = nullptr);
     static int parseMajorVersion(const QString& versionStr);
     bool tryAddJavaResult(const QString& exePath, QSet<QString>& seenBinDirs,
                           QVector<JavaInfo>& out);
