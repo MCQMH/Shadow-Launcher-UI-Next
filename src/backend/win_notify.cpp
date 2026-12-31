@@ -10,7 +10,6 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <shellapi.h>
-#include <shobjidl.h>   // SetCurrentProcessExplicitAppUserModelID
 #include <QDir>
 #include <QFileInfo>
 #endif
@@ -53,13 +52,9 @@ void WinNotifyBackend::attach(QObject* window)
     if (!id) return;
     m_hwnd = static_cast<quintptr>(id);
 
-    // 未打包应用的 AppUserModelID：不设的话通知在操作中心里会被归到
-    // "Windows 命令处理程序"之类的默认项下，通知头部的应用名也就不对。
-    if (!m_identity) {
-        m_identity = true;
-        SetCurrentProcessExplicitAppUserModelID(
-            QStringLiteral("MCQMH.ShadowLauncher.").toStdWString().c_str());
-    }
+    // MCQMH: 这里**不**改 AppUserModelID。通知卡片头部的应用名由 exe 自己的版本信息
+    // 提供（app.rc 里 ProductName = "Shadow Launcher"），保持默认身份即可；
+    // 显式设一个自造的 AUMID 等于给进程换了个"包名"，会让通知归到别的应用下列表里。
 #else
     Q_UNUSED(window)
 #endif

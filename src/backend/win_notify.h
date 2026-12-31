@@ -39,5 +39,4 @@ private:
     quintptr m_hwnd = 0;
     quint32 m_iconId = 0x534C;   // 'SL'
     bool m_iconAdded = false;
-    bool m_identity = false;
 };
