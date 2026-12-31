@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   windows-release:
-    runs-on: windows-latest
+    runs-on: windows-2022
     timeout-minutes: 90
 
     steps:
@@ -38,16 +38,22 @@ jobs:
           python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O C:\Qt
           Test-Path C:\Qt\6.8.3\msvc2022_64\bin\qmake.exe
 
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - name: Build libwebp static
         shell: pwsh
         run: |
+          cmake --version
           git clone --depth 1 -b v1.4.0 https://chromium.googlesource.com/webm/libwebp libwebp-src
-          cmake -S libwebp-src -B libwebp-build -G "Visual Studio 17 2022" -A x64 `
+          cmake -S libwebp-src -B libwebp-build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF `
             -DWEBP_BUILD_ANIM_UTILS=OFF -DWEBP_BUILD_CWEBP=OFF -DWEBP_BUILD_DWEBP=OFF `
             -DWEBP_BUILD_GIF2WEBP=OFF -DWEBP_BUILD_IMG2WEBP=OFF -DWEBP_BUILD_VWEBP=OFF `
             -DWEBP_BUILD_WEBPINFO=OFF -DWEBP_BUILD_WEBPMUX=OFF -DWEBP_BUILD_EXTRAS=OFF
-          cmake --build libwebp-build --config Release --target webp --parallel
+          cmake --build libwebp-build --target webp
           New-Item -ItemType Directory -Force -Path thirdparty/libwebp/lib | Out-Null
           Get-ChildItem libwebp-build -Recurse -Filter *.lib | Select-Object FullName
           $lib = Get-ChildItem libwebp-build -Recurse -Filter webp.lib | Select-Object -First 1
@@ -58,22 +64,23 @@ jobs:
       - name: Configure
         shell: pwsh
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+          cmake -S . -B build -G Ninja `
             -DCMAKE_PREFIX_PATH="C:/Qt/6.8.3/msvc2022_64" `
             -DCMAKE_BUILD_TYPE=Release
 
       - name: Build
         shell: pwsh
         run: |
-          cmake --build build --config Release --target ShadowLauncher wv2login --parallel
-          Get-ChildItem build/Release | Select-Object Name, Length | Format-Table -AutoSize
+          cmake --build build --target ShadowLauncher wv2login
+          Get-ChildItem build | Select-Object Name, Length | Format-Table -AutoSize
 
       - name: Package
         shell: pwsh
         run: |
           $dist = "dist/ShadowLauncher"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          Copy-Item -Recurse -Force "build/Release/*" $dist
+          Copy-Item -Recurse -Force "build/*" $dist
+          Remove-Item -Recurse -Force "$dist/CMakeFiles" -ErrorAction SilentlyContinue
           $zip = "ShadowLauncher-$env:TAG-win64.zip"
           Compress-Archive -Path "$dist/*" -DestinationPath $zip -CompressionLevel Optimal
           Get-Item $zip | Select-Object Name, Length
