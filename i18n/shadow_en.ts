@@ -8469,7 +8469,7 @@
     <name>SideBar</name>
     <message>
         <source>待选择</source>
-        <translation>Needs input</translation>
+        <translation>Select</translation>
     </message>
     <message>
         <source>有整合包等待选择组件</source>
