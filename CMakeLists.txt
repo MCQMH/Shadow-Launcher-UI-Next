@@ -114,6 +114,8 @@ set(SOURCES
 
     # Unified backend wrapper (Phase 4)
     src/backend/shadow_backend.cpp
+    # MCQMH: Windows 系统通知（安装开始 / 出错 / 成功）
+    src/backend/win_notify.cpp
 
     # Independent next-generation UI presentation layer
     src/ui_next/appearance_controller.cpp
@@ -168,6 +170,7 @@ set(HEADERS
 
     # Unified backend wrapper (Phase 4)
     src/backend/shadow_backend.h
+    src/backend/win_notify.h
 
     src/ui_next/appearance_controller.h
     src/ui_next/dl_spinner_item.h
@@ -648,6 +651,11 @@ target_link_libraries(ShadowLauncher PRIVATE
     bcrypt
     crypt32
 )
+
+if(WIN32)
+    # MCQMH: Shell_NotifyIcon（系统通知气泡）在 shell32
+    target_link_libraries(ShadowLauncher PRIVATE shell32 user32)
+endif()
 
 # cpr::cpr — added when libcurl is installed
 

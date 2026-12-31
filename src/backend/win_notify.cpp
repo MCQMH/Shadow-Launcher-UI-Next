@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2025-2026 影 / Shadow / xiaole1173
+// Shadow Launcher — Windows 系统通知实现（托盘气泡）
+
+#include "win_notify.h"
+
+#include <QWindow>
+#include <QCoreApplication>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#include <shellapi.h>
+#include <shobjidl.h>   // SetCurrentProcessExplicitAppUserModelID
+#include <QDir>
+#include <QFileInfo>
+#endif
+
+WinNotifyBackend::WinNotifyBackend(QObject* parent)
+    : QObject(parent)
+{
+}
+
+WinNotifyBackend::~WinNotifyBackend()
+{
+#ifdef Q_OS_WIN
+    // 托盘图标必须由创建它的线程摘掉，否则退出后留下一个"幽灵"图标直到鼠标划过
+    if (m_iconAdded && m_hwnd) {
+        NOTIFYICONDATAW nid{};
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = reinterpret_cast<HWND>(m_hwnd);
+        nid.uID = m_iconId;
+        Shell_NotifyIconW(NIM_DELETE, &nid);
+        m_iconAdded = false;
+    }
+#endif
+}
+
+bool WinNotifyBackend::available() const
+{
+#ifdef Q_OS_WIN
+    return m_hwnd != 0;
+#else
+    return false;
+#endif
+}
+
+void WinNotifyBackend::attach(QObject* window)
+{
+#ifdef Q_OS_WIN
+    auto* w = qobject_cast<QWindow*>(window);
+    if (!w) return;
+    const WId id = w->winId();
+    if (!id) return;
+    m_hwnd = static_cast<quintptr>(id);
+
+    // 未打包应用的 AppUserModelID：不设的话通知在操作中心里会被归到
+    // "Windows 命令处理程序"之类的默认项下，通知头部的应用名也就不对。
+    if (!m_identity) {
+        m_identity = true;
+        SetCurrentProcessExplicitAppUserModelID(
+            QStringLiteral("MCQMH.ShadowLauncher.").toStdWString().c_str());
+    }
+#else
+    Q_UNUSED(window)
+#endif
+}
+
+void WinNotifyBackend::notify(const QString& title, const QString& message, const QString& level)
+{
+#ifdef Q_OS_WIN
+    if (!m_hwnd || title.isEmpty()) return;
+
+    HWND hwnd = reinterpret_cast<HWND>(m_hwnd);
+
+    // 第一次发通知时把托盘图标挂上（气泡必须有图标宿主）
+    if (!m_iconAdded) {
+        NOTIFYICONDATAW nid{};
+        nid.cbSize = sizeof(nid);
+        nid.hWnd = hwnd;
+        nid.uID = m_iconId;
+        nid.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE | NIF_SHOWTIP;
+        nid.uCallbackMessage = WM_APP + 0x51;
+        wcscpy_s(nid.szTip, L"Shadow Launcher");
+
+        // 优先取 exe 自己的图标（app.rc 里的 IDI_ICON1），取不到退回系统默认图标
+        const QString exe = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+        HICON small = nullptr;
+        HICON large = nullptr;
+        if (ExtractIconExW(reinterpret_cast<LPCWSTR>(exe.utf16()), 0, &large, &small, 1) > 0) {
+            nid.hIcon = small ? small : large;
+        }
+        if (!nid.hIcon) nid.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+
+        if (Shell_NotifyIconW(NIM_ADD, &nid)) {
+            m_iconAdded = true;
+            // Win7+ 要求补一次 NIM_SETVERSION，否则气泡行为退回老版本
+            NOTIFYICONDATAW ver = nid;
+            ver.uVersion = NOTIFYICON_VERSION_4;
+            Shell_NotifyIconW(NIM_SETVERSION, &ver);
+        }
+        if (small && small != nid.hIcon) DestroyIcon(small);
+        if (large && large != nid.hIcon && large != small) DestroyIcon(large);
+        if (!m_iconAdded) return;   // 托盘没挂上就别继续，避免用无效 hWnd 发气泡
+    }
+
+    DWORD flags = NIIF_INFO;
+    if (level == QLatin1String("error")) flags = NIIF_ERROR;
+    else if (level == QLatin1String("warning")) flags = NIIF_WARNING;
+
+    NOTIFYICONDATAW nid{};
+    nid.cbSize = sizeof(nid);
+    nid.hWnd = hwnd;
+    nid.uID = m_iconId;
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = flags;
+    nid.uTimeout = 10000;
+
+    const std::wstring wTitle = title.toStdWString();
+    const std::wstring wMsg = message.toStdWString();
+    wcsncpy_s(nid.szInfoTitle, wTitle.c_str(), _TRUNCATE);
+    wcsncpy_s(nid.szInfo, wMsg.c_str(), _TRUNCATE);
+
+    Shell_NotifyIconW(NIM_MODIFY, &nid);
+#else
+    Q_UNUSED(title)
+    Q_UNUSED(message)
+    Q_UNUSED(level)
+#endif
+}

@@ -8827,6 +8827,31 @@
         <source>这里不接受这种文件</source>
         <translation>This file type is not accepted here</translation>
     </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>开始安装</source>
+        <translation>Starting installation</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>成功</source>
+        <translation>Success</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>%1 现在可用</source>
+        <translation>%1 is now available</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>安装Minecraft时出错</source>
+        <translation>Something went wrong installing Minecraft</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>回到 Shadow Launcher 以了解详细信息</source>
+        <translation>Return to Shadow Launcher for details</translation>
+    </message>
 </context>
 <context>
     <name>UpdateCardWindow</name>

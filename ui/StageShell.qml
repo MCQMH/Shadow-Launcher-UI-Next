@@ -13,6 +13,67 @@ Item {
     id: root
     property Window hostWindow: null
 
+    // ── Windows 系统通知（开始安装 / 安装Minecraft时出错 / 成功）──────────────
+    // MCQMH: 按稿子的三条通知接入系统通知：卡片头部应用名由系统填「Shadow Launcher」，
+    // 加粗行是动作（开始安装 / 出错 / 成功），下面一行是目标实例名或补充说明。
+    // 非 Windows 上 winNotify.available() 为 false，整段静默跳过，不写平台分支。
+    property bool _nWasInstalling: false
+    property string _nLabel: ""
+
+    // 从安装卡片里取本次任务的名字（整合包卡片的 name 是「导入整合包：XXX」，通知里只要名字）
+    function _notifyLabel() {
+        var b = root.b
+        if (!b || !b.installCardsModel) return ""
+        var m = b.installCardsModel
+        if (!m.count || !m.cardDataAt) return ""
+        var want = String(b.installVersionId || "")
+        var fallback = ""
+        for (var i = 0; i < m.count; ++i) {
+            var r = m.cardDataAt(i)
+            if (!r) continue
+            var nm = String(r.name || "").replace(/^导入整合包[：:]\s*/, "")
+            if (!nm.length) continue
+            if (!fallback.length) fallback = nm
+            if (want.length && String(r.iid) === want) return nm
+        }
+        return fallback
+    }
+
+    Component.onCompleted: {
+        if (winNotify && root.hostWindow) winNotify.attach(root.hostWindow)
+    }
+    onHostWindowChanged: {
+        if (winNotify && root.hostWindow) winNotify.attach(root.hostWindow)
+    }
+
+    Connections {
+        target: root.b
+        function onInstallStateChanged() {
+            var b = root.b
+            if (!b) return
+            var on = !!b.installing
+            // 只在「无→有」的抬升沿发一次，安装过程中的状态刷新不重复弹
+            if (on && !root._nWasInstalling) {
+                root._nLabel = root._notifyLabel()
+                if (root._nLabel.length && winNotify) winNotify.notify(qsTr("开始安装"), root._nLabel, "info")
+            }
+            root._nWasInstalling = on
+        }
+        function onInstallFinished(success) {
+            if (!winNotify) return
+            var label = root._nLabel.length ? root._nLabel : root._notifyLabel()
+            if (success) {
+                winNotify.notify(qsTr("成功"), qsTr("%1 现在可用").arg(label), "info")
+            } else {
+                // 稿子原句：安装Minecraft时出错 / 回到 Shadow Launcher 以了解详细信息
+                winNotify.notify(qsTr("安装Minecraft时出错"),
+                                 qsTr("回到 Shadow Launcher 以了解详细信息"), "error")
+            }
+            root._nWasInstalling = false
+            root._nLabel = ""
+        }
+    }
+
     // ── 配色方案：后端是唯一真源，Theme.scheme 只是它的镜像 ──
     // 外观页写 b.colorScheme → 这里同步 Theme.scheme → 全局颜色 binding 立即重算。
     readonly property string colorScheme: (root.b && root.b.colorScheme) ? root.b.colorScheme : "dark"

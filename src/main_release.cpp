@@ -237,6 +237,7 @@ private:
 #include "utils/logger.h"
 #include "version.h"   // 2026-08-15：SHADOW_DISPLAY_VERSION（原 CMake 宏，现头文件）
 #include "backend/shadow_backend.h"
+#include "backend/win_notify.h"
 #include "backend/settings_backend.h"
 #include "backend/launch_backend.h"  // detachAllGames（退出时分离游戏进程）
 #include "ui_next/appearance_controller.h"
@@ -1037,6 +1038,10 @@ int main(int argc, char *argv[])
     // 启动动画开关（标题栏之外唯一一个"启动期"上下文属性）：QML 用它决定要不要演 StartupIntro。
     engine.rootContext()->setContextProperty("startupIntro", introEnabled);
     engine.rootContext()->setContextProperty("dataDir", dataDir);
+    // MCQMH: Windows 系统通知（安装开始 / 出错 / 成功）。非 Windows 上这个对象照样存在，
+    // available() 返回 false，QML 侧调用后静默跳过，不写平台分支。
+    WinNotifyBackend* winNotify = new WinNotifyBackend(&app);
+    engine.rootContext()->setContextProperty("winNotify", winNotify);
     engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
 
     // Pass engine reference for language hot-switch
