@@ -2535,16 +2535,52 @@
         <translation>真要隱藏嗎？</translation>
     </message>
     <message>
-        <source>隐藏后侧栏的「赞助」项会消失，关于页也不再显示赞助区块。想做点别的可以，不过这个入口是作者花了不少功夫做的 —— 要是它帮到过你，留个位置也挺好 &gt;_&lt;</source>
-        <translation>隱藏後側欄的「贊助」項會消失，關於頁也不再顯示贊助區塊。想做點別的可以，不過這個入口是作者花了不少功夫做的 —— 要是它幫到過你，留個位置也挺好 &gt;_&lt;</translation>
-    </message>
-    <message>
         <source>已隐藏赞助入口，可在设置里恢复</source>
         <translation>已隱藏贊助入口，可在設定裡恢復</translation>
     </message>
     <message>
         <source>已恢复赞助入口</source>
         <translation>已恢復贊助入口</translation>
+    </message>
+    <message>
+        <source>侧栏入口</source>
+        <translation>側欄入口</translation>
+    </message>
+    <message>
+        <source>隐藏使用指南入口</source>
+        <translation>隱藏使用指南入口</translation>
+    </message>
+    <message>
+        <source>使用指南入口已隐藏</source>
+        <translation>使用指南入口已隱藏</translation>
+    </message>
+    <message>
+        <source>侧栏的「帮助文档」项已不显示，随时可以在这里恢复。</source>
+        <translation>側欄的「說明文件」項已不顯示，隨時可以在這裡還原。</translation>
+    </message>
+    <message>
+        <source>隐藏侧栏的「帮助文档」（使用指南）项。</source>
+        <translation>隱藏側欄的「說明文件」（使用指南）項。</translation>
+    </message>
+    <message>
+        <source>已恢复使用指南入口</source>
+        <translation>已還原使用指南入口</translation>
+    </message>
+    <message>
+        <source>已隐藏使用指南入口，可在设置里恢复</source>
+        <translation>已隱藏使用指南入口，可在設定裡還原</translation>
+    </message>
+    <message>
+        <source>使用指南将从侧栏上隐藏。</source>
+        <translation>使用指南將從側欄上隱藏。</translation>
+    </message>
+    <message>
+        <source>继续</source>
+        <translation>繼續</translation>
+    </message>
+    <message>
+        <source>如果觉得启动器不错，也可以支持一下作者老大，毕竟作者老大为启动器付出很多，很辛苦的 &gt;_&lt;</source>
+        <translation>如果覺得啟動器不錯，也可以支持一下作者老大，畢竟作者老大為啟動器付出很多，很辛苦的 &gt;_&lt;</translation>
     </message>
 </context>
 <context>

@@ -233,6 +233,7 @@ set_source_files_properties(ui/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
 set_source_files_properties(ui/Theme.qml PROPERTIES QT_RESOURCE_ALIAS Theme.qml QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(ui/StageShell.qml PROPERTIES QT_RESOURCE_ALIAS StageShell.qml)
 set_source_files_properties(ui/SideBar.qml PROPERTIES QT_RESOURCE_ALIAS SideBar.qml)
+set_source_files_properties(ui/ResizeFrame.qml PROPERTIES QT_RESOURCE_ALIAS ResizeFrame.qml)
 set_source_files_properties(ui/pages/StagePage.qml PROPERTIES QT_RESOURCE_ALIAS pages/StagePage.qml)
 set_source_files_properties(ui/pages/VersionPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/VersionPage.qml)
 set_source_files_properties(ui/pages/AccountPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/AccountPage.qml)
@@ -306,6 +307,7 @@ qt_add_qml_module(ShadowLauncher
         ui/Theme.qml
         ui/StageShell.qml
         ui/SideBar.qml
+        ui/ResizeFrame.qml
         ui/UpdateCardWindow.qml
         ui/pages/StagePage.qml
         ui/pages/VersionPage.qml

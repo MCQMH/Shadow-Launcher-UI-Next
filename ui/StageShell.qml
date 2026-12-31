@@ -299,6 +299,9 @@ Item {
     // MCQMH: 隐藏赞助入口 —— 后端设置是唯一真源，侧栏与关于页都读这一个值
     readonly property bool sponsorHidden: (root.b && root.b.settings && root.b.settings())
                                           ? root.b.settings().sponsorHidden : false
+    // MCQMH: 隐藏使用指南入口 —— 同样只读后端这一个值
+    readonly property bool helpHidden: (root.b && root.b.settings && root.b.settings())
+                                      ? root.b.settings().helpHidden : false
     // 资源详情页（从资源库卡片打开）
     property bool resDetailOpen: false
     // 资源详情按"全屏独立页"处理：打开时侧栏收起、页面铺满整窗（与版本页/账户页同一套）
@@ -634,6 +637,8 @@ Item {
         narrow: root.sideFolded
         // MCQMH: 收起侧栏里的赞助项（用户隐藏了赞助入口时）
         hideSponsor: root.sponsorHidden
+        // MCQMH: 收起侧栏里的使用指南项（用户隐藏了帮助文档入口时）
+        hideHelp: root.helpHidden
         // MCQMH: 全屏页收侧栏时不加宽度动画，避免页面重排被拖长
         foldAnimate: !root.sideCollapsed
         // MCQMH: 方框图标点击回调，切换折叠态

@@ -67,6 +67,11 @@ Item {
         if (root.hideSponsor && root.currentKey === "sponsor") root.currentKey = "launch"
         root.hideTip()
     }
+    // MCQMH: 隐藏使用指南时同样把高亮退回启动
+    onHideHelpChanged: {
+        if (root.hideHelp && root.currentKey === "help") root.currentKey = "launch"
+        root.hideTip()
+    }
 
     // key：逻辑标识（路由判断用，永不翻译）；label：显示文案（走翻译）
     readonly property var mainItems: [
@@ -77,16 +82,22 @@ Item {
     ]
     // MCQMH: 隐藏赞助入口（设置→关于里可切换，见 SettingsBackend.sponsorHidden）
     property bool hideSponsor: false
+    // MCQMH: 隐藏侧栏「使用指南」（帮助文档）入口
+    property bool hideHelp: false
     readonly property var subItems: {
         var all = [
             { key: "progress", ic: "list",      label: qsTr("下载进度"), group: "sub" },
             { key: "help",     ic: "book-open", label: qsTr("帮助文档"), group: "sub" },
             { key: "sponsor",  ic: "heart",     label: qsTr("赞助"),     group: "sub" },
         ]
-        if (!root.hideSponsor) return all
         var out = []
-        for (var i = 0; i < all.length; ++i) if (all[i].key !== "sponsor") out.push(all[i])
-        // MCQMH: 正在看赞助项时被隐藏 → 把高亮退回启动，避免滑块停在已不存在的项上
+        for (var i = 0; i < all.length; ++i) {
+            var k = all[i].key
+            if (k === "sponsor" && root.hideSponsor) continue
+            if (k === "help" && root.hideHelp) continue
+            out.push(all[i])
+        }
+        // MCQMH: 正在看被隐藏的项时 → 把高亮退回启动，避免滑块停在已不存在的项上
         return out
     }
 

@@ -33,6 +33,8 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool languageChanged READ isLanguageChanged NOTIFY languageChanged)
     // MCQMH: 隐藏赞助入口（侧栏「赞助」项 + 关于页赞助区块）
     Q_PROPERTY(bool sponsorHidden READ sponsorHidden WRITE setSponsorHidden NOTIFY generalSettingsChanged)
+    // MCQMH: 隐藏侧栏「使用指南」（帮助文档）入口
+    Q_PROPERTY(bool helpHidden READ helpHidden WRITE setHelpHidden NOTIFY generalSettingsChanged)
     Q_PROPERTY(QString customBgPath READ customBgPath WRITE setCustomBgPath NOTIFY customBgChanged)
     Q_PROPERTY(qreal cropX READ cropX WRITE setCropX NOTIFY customBgChanged)
     Q_PROPERTY(qreal cropY READ cropY WRITE setCropY NOTIFY customBgChanged)
@@ -197,6 +199,14 @@ public:
     Q_INVOKABLE void setSponsorHidden(bool v) {
         if (m_sponsorHidden == v) return;
         m_sponsorHidden = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
+    // MCQMH: 隐藏侧栏「使用指南」入口（用户可在设置→关于里自行隐藏/恢复）
+    bool helpHidden() const { return m_helpHidden; }
+    Q_INVOKABLE void setHelpHidden(bool v) {
+        if (m_helpHidden == v) return;
+        m_helpHidden = v;
         saveSettings();
         emit generalSettingsChanged();
     }
@@ -411,6 +421,8 @@ private:
     bool m_embeddedLoginEnabled = false;
     // MCQMH: 隐藏赞助入口
     bool m_sponsorHidden = false;
+    // MCQMH: 隐藏侧栏「使用指南」入口
+    bool m_helpHidden = false;
 
     int m_languageIndex = 0;
     int m_launchLanguageIndex = 0;

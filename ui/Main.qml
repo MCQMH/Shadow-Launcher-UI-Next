@@ -6,9 +6,11 @@ Window {
     id: appWindow
     visible: true
     flags: Qt.FramelessWindowHint | Qt.Window
-    // 无边框窗口没有可拖拽的边界，用户本来就调不了尺寸，所以不设 minimumWidth/minimumHeight
-    // （2026-11-25：旧代码留了个 800×550 的"最小尺寸"，只为小屏收口和 --ui-size 测试钩子服务，
-    //  反而制造出一整类"窄屏破版"的假缺陷）。
+    // MCQMH: 最小尺寸对齐 PCL（FormMain.xaml 的 MinWidth=810 / MinHeight=470）
+    // 无边框窗口的拖动缩放由 ResizeFrame 提供，所以这里必须同时给出下限：
+    // 没有下限时把窗口压窄，侧栏与内容区会互相压住（错位只在这一侧出现）。
+    minimumWidth: 810
+    minimumHeight: 470
     width: 1100
     height: 720
     title: "Shadow Launcher"
@@ -59,6 +61,13 @@ Window {
     StageShell {
         anchors.fill: parent
         hostWindow: appWindow
+    }
+
+    // MCQMH: 无边框窗口的边缘拖动缩放（放在最上层，只占 8/13px 的热区）
+    ResizeFrame {
+        anchors.fill: parent
+        hostWindow: appWindow
+        z: 9000
     }
 
     // 启动动画（方案 A）。盖在外壳上面，首帧上屏后自己演完、自己隐藏。

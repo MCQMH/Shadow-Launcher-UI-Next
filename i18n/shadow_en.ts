@@ -2535,16 +2535,52 @@
         <translation>Really hide it?</translation>
     </message>
     <message>
-        <source>隐藏后侧栏的「赞助」项会消失，关于页也不再显示赞助区块。想做点别的可以，不过这个入口是作者花了不少功夫做的 —— 要是它帮到过你，留个位置也挺好 &gt;_&lt;</source>
-        <translation>Once hidden, the Sponsor item disappears from the sidebar and the sponsor block is gone from the About page. Your call, of course — but this entry took the author a fair bit of work, so if it ever helped you, keeping it around is nice too &gt;_&lt;</translation>
-    </message>
-    <message>
         <source>已隐藏赞助入口，可在设置里恢复</source>
         <translation>Sponsor entry hidden; you can restore it in Settings.</translation>
     </message>
     <message>
         <source>已恢复赞助入口</source>
         <translation>Sponsor entry restored</translation>
+    </message>
+    <message>
+        <source>侧栏入口</source>
+        <translation>Sidebar entries</translation>
+    </message>
+    <message>
+        <source>隐藏使用指南入口</source>
+        <translation>Hide the user guide entry</translation>
+    </message>
+    <message>
+        <source>使用指南入口已隐藏</source>
+        <translation>User guide entry hidden</translation>
+    </message>
+    <message>
+        <source>侧栏的「帮助文档」项已不显示，随时可以在这里恢复。</source>
+        <translation>The "Help" item is hidden from the sidebar; you can restore it here anytime.</translation>
+    </message>
+    <message>
+        <source>隐藏侧栏的「帮助文档」（使用指南）项。</source>
+        <translation>Hide the "Help" (user guide) item from the sidebar.</translation>
+    </message>
+    <message>
+        <source>已恢复使用指南入口</source>
+        <translation>User guide entry restored</translation>
+    </message>
+    <message>
+        <source>已隐藏使用指南入口，可在设置里恢复</source>
+        <translation>User guide entry hidden; you can restore it in settings</translation>
+    </message>
+    <message>
+        <source>使用指南将从侧栏上隐藏。</source>
+        <translation>The user guide will be hidden from the sidebar.</translation>
+    </message>
+    <message>
+        <source>继续</source>
+        <translation>Continue</translation>
+    </message>
+    <message>
+        <source>如果觉得启动器不错，也可以支持一下作者老大，毕竟作者老大为启动器付出很多，很辛苦的 &gt;_&lt;</source>
+        <translation>If the launcher has been useful, you can also support the author - they put a lot into it and worked really hard &gt;_&lt;</translation>
     </message>
 </context>
 <context>
