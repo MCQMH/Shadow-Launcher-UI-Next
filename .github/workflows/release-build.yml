@@ -56,8 +56,8 @@ jobs:
           cmake --build libwebp-build --target webp
           New-Item -ItemType Directory -Force -Path thirdparty/libwebp/lib | Out-Null
           Get-ChildItem libwebp-build -Recurse -Filter *.lib | Select-Object FullName
-          $lib = Get-ChildItem libwebp-build -Recurse -Filter webp.lib | Select-Object -First 1
-          if (-not $lib) { throw "webp.lib not found" }
+          $lib = Get-ChildItem libwebp-build -Recurse -Include libwebp.lib,webp.lib | Select-Object -First 1
+          if (-not $lib) { throw "webp.lib / libwebp.lib not found" }
           Copy-Item $lib.FullName thirdparty/libwebp/lib/libwebp.lib
           Get-ChildItem thirdparty/libwebp/lib
 
