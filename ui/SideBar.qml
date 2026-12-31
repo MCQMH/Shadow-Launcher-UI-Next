@@ -166,10 +166,7 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 radius: Theme.rSm
-                color: row.attention ? Theme.warnSoft
-                       : ((!row.sel && rowHover.containsMouse) ? Theme.bgCard : "transparent")
-                border.width: row.attention ? 1 : 0
-                border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.45)
+                color: (!row.sel && rowHover.containsMouse) ? Theme.bgCard : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.durFast; easing.type: Theme.easeStandard } }
             }
             // 几何上报：ColumnLayout 重排 / 侧栏收窄都会改 y 与高度，跟着更新滑块位置
@@ -185,7 +182,7 @@ Item {
                 SIcon {
                     name: modelData.ic
                     size: 17
-                    color: row.attention ? Theme.warn : (row.sel ? Theme.fg : Theme.fg2)
+                    color: row.sel ? Theme.fg : Theme.fg2
                     Behavior on color { ColorAnimation { duration: Theme.durBase } }
                     Layout.alignment: root.narrow ? Qt.AlignHCenter : Qt.AlignLeft
                     // 选中瞬间轻微弹一下（过冲缓动），提示"落到这一项了"
@@ -198,20 +195,28 @@ Item {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     elide: Text.ElideRight
-                    color: row.attention ? Theme.warn : (row.sel ? Theme.fg : Theme.fg2)
+                    color: row.sel ? Theme.fg : Theme.fg2
                     Behavior on color { ColorAnimation { duration: Theme.durBase } }
                     font.family: Theme.fontFamily
                     font.pixelSize: 14
                     font.weight: row.sel ? Font.DemiBold : Font.Normal
                 }
                 Item { visible: root.narrow; Layout.fillWidth: true }
-                Text {
+                Rectangle {
                     visible: row.attention && !root.narrow
-                    text: qsTr("待选择")
-                    color: Theme.warn
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 10
-                    font.weight: Font.DemiBold
+                    implicitWidth: attentionLabel.implicitWidth + 12
+                    implicitHeight: 20
+                    radius: height / 2
+                    color: Theme.accentSoft
+                    Text {
+                        id: attentionLabel
+                        anchors.centerIn: parent
+                        text: qsTr("待选择")
+                        color: Theme.accentText
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 10
+                        font.weight: Font.DemiBold
+                    }
                 }
             }
             Rectangle {
@@ -219,7 +224,7 @@ Item {
                 anchors.right: parent.right
                 anchors.margins: 5
                 width: 7; height: 7; radius: 4
-                color: Theme.warn
+                color: Theme.accent
                 opacity: row.attention && root.narrow ? 1 : 0
                 Behavior on opacity { NumberAnimation { duration: Theme.durBase } }
             }
