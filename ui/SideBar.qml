@@ -19,7 +19,7 @@ Item {
     signal navActivated(string key)
     // MCQMH: 是否给宽度变化加动画（全屏页收起侧栏时由外部置 false）
     property bool foldAnimate: true
-    // MCQMH: 折叠/展开请求（由顶部方框图标触发，状态由 StageShell 持有）
+    // MCQMH: 折叠/展开请求（点顶部品牌区触发，状态由 StageShell 持有）
     signal foldToggled()
 
     implicitWidth: narrow ? Theme.sideWNarrow : Theme.sideW
@@ -154,12 +154,26 @@ Item {
         anchors.bottomMargin: 12
         spacing: 1
 
-        // MCQMH: 顶部品牌行 —— 展开态「SHADOW + 方框按钮」，折叠态只剩居中的方框图标
+        // MCQMH: 顶部品牌区 —— 展开态是「SHADOW」字标，折叠态换成启动器图标（稿子：方框→图标）
         Item {
             id: brandRow
             Layout.fillWidth: true
             Layout.preferredHeight: 26
             Layout.bottomMargin: 18
+
+            // MCQMH: 折叠态显示启动器自己的图标（resources/app.ico 同源的那张），不再用通用立方体图标
+            Image {
+                id: brandIcon
+                visible: root.narrow
+                source: "qrc:/ui/app-icon.png"
+                sourceSize.width: 44
+                sourceSize.height: 44
+                width: root.narrow ? 22 : 0
+                height: width
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                anchors.centerIn: parent
+            }
 
             Text {
                 id: brandWord
@@ -181,36 +195,17 @@ Item {
                 }
             }
 
-            // MCQMH: 折叠/展开按钮（沿用现有图标：lucide box）
-            Rectangle {
-                id: foldBtn
-                width: 26
-                height: 26
-                radius: Theme.rSm
-                anchors.verticalCenter: parent.verticalCenter
-                // 展开态贴右，折叠态居中（轨道只有图标，不做偏置）
-                x: root.narrow ? (parent.width - width) / 2 : (parent.width - width)
-                color: foldHover.containsMouse ? Theme.bgHover : "transparent"
-                Behavior on color { ColorAnimation { duration: Theme.durFast; easing.type: Theme.easeStandard } }
-
-                SIcon {
-                    anchors.centerIn: parent
-                    name: "box"
-                    size: 15
-                    color: (foldHover.containsMouse || root.narrow) ? Theme.fg : Theme.fg3
-                }
-
-                MouseArea {
-                    id: foldHover
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.foldToggled()
-                    // MCQMH: 悬停提示「收起/展开侧栏」
-                    onContainsMouseChanged: {
-                        if (containsMouse) root.showTip(root.narrow ? qsTr("展开侧栏") : qsTr("收起侧栏"), foldBtn)
-                        else root.hideTip()
-                    }
+            // MCQMH: 整条品牌区可点，用来折叠/展开侧栏（稿子里没有单独画折叠按钮）
+            MouseArea {
+                id: brandHover
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.foldToggled()
+                // MCQMH: 悬停提示 —— 折叠态这张是启动器图标，提示启动器名；展开态提示「收起侧栏」
+                onContainsMouseChanged: {
+                    if (containsMouse) root.showTip(root.narrow ? "Shadow Launcher" : qsTr("收起侧栏"), brandRow)
+                    else root.hideTip()
                 }
             }
         }
