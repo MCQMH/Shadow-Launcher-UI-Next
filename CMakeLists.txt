@@ -116,6 +116,8 @@ set(SOURCES
     src/backend/shadow_backend.cpp
     # MCQMH: Windows 系统通知（安装开始 / 出错 / 成功）
     src/backend/win_notify.cpp
+    # MCQMH: Windows 任务栏进度条
+    src/backend/win_taskbar.cpp
 
     # Independent next-generation UI presentation layer
     src/ui_next/appearance_controller.cpp
@@ -171,6 +173,7 @@ set(HEADERS
     # Unified backend wrapper (Phase 4)
     src/backend/shadow_backend.h
     src/backend/win_notify.h
+    src/backend/win_taskbar.h
 
     src/ui_next/appearance_controller.h
     src/ui_next/dl_spinner_item.h

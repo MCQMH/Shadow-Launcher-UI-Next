@@ -39,6 +39,49 @@ Item {
         return fallback
     }
 
+    // MCQMH: 任务栏进度条 —— 安装/下载进行中时把总体进度画到任务栏按钮上（同 PCL）
+    // 进度取安装卡片的总进度（卡片涵盖版本安装、整合包导入、资源下载三类任务）；
+    // 失败时置红，取消/完成后清掉，绝不让任务栏长期挂着一个假的百分比。
+    function _taskbarProgress() {
+        var b = root.b
+        if (!b || !b.installCardsModel) return -1
+        var m = b.installCardsModel
+        if (!m.count || !m.cardDataAt) return -1
+        var sum = 0, n = 0, failed = false
+        for (var i = 0; i < m.count; ++i) {
+            var r = m.cardDataAt(i)
+            if (!r) continue
+            if (r.failed) { failed = true; continue }
+            var p = Number(r.progress || 0)
+            if (!isFinite(p)) p = 0
+            sum += Math.max(0, Math.min(1, p))
+            n++
+        }
+        return { value: (n > 0 ? sum / n : -1), failed: failed }
+    }
+
+    function _updateTaskbar() {
+        if (!winTaskbar) return
+        var st = root._taskbarProgress()
+        if (st === -1) { winTaskbar.clear(); return }
+        if (st.failed) { winTaskbar.setState("error"); return }
+        winTaskbar.setProgress(st.value)
+    }
+
+    Timer {
+        id: taskbarTimer
+        interval: 500
+        repeat: true
+        running: root._nWasInstalling
+        onTriggered: root._updateTaskbar()
+    }
+    Timer {
+        id: taskbarClearTimer
+        interval: 5000
+        repeat: false
+        onTriggered: if (winTaskbar) winTaskbar.clear()
+    }
+
     Connections {
         target: root.b
         function onInstallStateChanged() {
@@ -53,14 +96,22 @@ Item {
             root._nWasInstalling = on
         }
         function onInstallFinished(success) {
-            if (!winNotify) return
-            var label = root._nLabel.length ? root._nLabel : root._notifyLabel()
-            if (success) {
-                winNotify.notify(qsTr("成功"), qsTr("%1 现在可用").arg(label), "info")
-            } else {
-                // 稿子原句：安装Minecraft时出错 / 回到 Shadow Launcher 以了解详细信息
-                winNotify.notify(qsTr("安装Minecraft时出错"),
-                                 qsTr("回到 Shadow Launcher 以了解详细信息"), "error")
+            // MCQMH: 结束态的任务栏进度：成功的直接写满再清，失败的留红 5 秒后清，
+            // 不让任务栏长期挂着一个假的百分比或永久红条
+            if (winTaskbar) {
+                if (success) winTaskbar.setProgress(1.0)
+                else winTaskbar.setState("error")
+                taskbarClearTimer.restart()
+            }
+            if (winNotify) {
+                var label = root._nLabel.length ? root._nLabel : root._notifyLabel()
+                if (success) {
+                    winNotify.notify(qsTr("成功"), qsTr("%1 现在可用").arg(label), "info")
+                } else {
+                    // 稿子原句：安装Minecraft时出错 / 回到 Shadow Launcher 以了解详细信息
+                    winNotify.notify(qsTr("安装Minecraft时出错"),
+                                     qsTr("回到 Shadow Launcher 以了解详细信息"), "error")
+                }
             }
             root._nWasInstalling = false
             root._nLabel = ""
@@ -555,6 +606,8 @@ Item {
     Component.onCompleted: {
         // MCQMH: 系统通知的承载窗口（托盘气泡要用它的 HWND 收回调）
         if (winNotify && root.hostWindow) winNotify.attach(root.hostWindow)
+        // MCQMH: 任务栏进度条同样要一个 HWND
+        if (winTaskbar && root.hostWindow) winTaskbar.attach(root.hostWindow)
         // 配色方案：后端是唯一真源，启动时先同步一次
         Theme.scheme = root.colorScheme
         // 动画速度同理：onAnimSpeedChanged 不会为「初始绑定求值」触发，

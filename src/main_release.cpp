@@ -238,6 +238,7 @@ private:
 #include "version.h"   // 2026-08-15：SHADOW_DISPLAY_VERSION（原 CMake 宏，现头文件）
 #include "backend/shadow_backend.h"
 #include "backend/win_notify.h"
+#include "backend/win_taskbar.h"
 #include "backend/settings_backend.h"
 #include "backend/launch_backend.h"  // detachAllGames（退出时分离游戏进程）
 #include "ui_next/appearance_controller.h"
@@ -1042,6 +1043,9 @@ int main(int argc, char *argv[])
     // available() 返回 false，QML 侧调用后静默跳过，不写平台分支。
     WinNotifyBackend* winNotify = new WinNotifyBackend(&app);
     engine.rootContext()->setContextProperty("winNotify", winNotify);
+    // MCQMH: 任务栏进度条（下载/安装时任务栏按钮上显示百分比）
+    WinTaskbarBackend* winTaskbar = new WinTaskbarBackend(&app);
+    engine.rootContext()->setContextProperty("winTaskbar", winTaskbar);
     engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
 
     // Pass engine reference for language hot-switch
