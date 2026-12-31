@@ -39,13 +39,6 @@ Item {
         return fallback
     }
 
-    Component.onCompleted: {
-        if (winNotify && root.hostWindow) winNotify.attach(root.hostWindow)
-    }
-    onHostWindowChanged: {
-        if (winNotify && root.hostWindow) winNotify.attach(root.hostWindow)
-    }
-
     Connections {
         target: root.b
         function onInstallStateChanged() {
@@ -560,6 +553,8 @@ Item {
     }
 
     Component.onCompleted: {
+        // MCQMH: 系统通知的承载窗口（托盘气泡要用它的 HWND 收回调）
+        if (winNotify && root.hostWindow) winNotify.attach(root.hostWindow)
         // 配色方案：后端是唯一真源，启动时先同步一次
         Theme.scheme = root.colorScheme
         // 动画速度同理：onAnimSpeedChanged 不会为「初始绑定求值」触发，
