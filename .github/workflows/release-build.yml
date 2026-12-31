@@ -61,6 +61,17 @@ jobs:
           Copy-Item $lib.FullName thirdparty/libwebp/lib/libwebp.lib
           Get-ChildItem thirdparty/libwebp/lib
 
+      - name: Fetch WebView2Loader (NuGet)
+        shell: pwsh
+        run: |
+          # *.lib 被 .gitignore 排除，WebView2Loader.dll.lib / .dll 需从 NuGet 取
+          curl.exe -sL -o wv2.zip "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.2903.40"
+          Expand-Archive -Path wv2.zip -DestinationPath wv2 -Force
+          New-Item -ItemType Directory -Force -Path thirdparty/wv2login/sdk/lib/x64 | Out-Null
+          Copy-Item wv2/build/native/x64/WebView2Loader.dll.lib thirdparty/wv2login/sdk/lib/x64/
+          Copy-Item wv2/build/native/x64/WebView2Loader.dll thirdparty/wv2login/sdk/lib/x64/
+          Get-ChildItem thirdparty/wv2login/sdk/lib/x64
+
       - name: Configure
         shell: pwsh
         run: |
