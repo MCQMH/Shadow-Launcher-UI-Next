@@ -415,6 +415,9 @@ void SettingsBackend::saveSettings()
     s.setValue(QStringLiteral("launch/windowTitle"), m_windowTitleOverride);
     s.setValue(QStringLiteral("launch/preLaunchCommand"), m_preLaunchCommand);
     s.setValue(QStringLiteral("launch/postExitCommand"), m_postExitCommand);
+    // MCQMH: 立刻落盘 —— 以前只在 QSettings 析构时写，重启/被更新器接管的退出路径
+    // 不一定走到析构，用户改了设置重启后又变回旧值（侧栏收缩就是这么丢的）。
+    s.sync();
 }
 
 // ============================================================

@@ -451,7 +451,7 @@ Item {
         v = !!v
         if (root.sideFolded !== v) root.sideFolded = v
         var s = root.b ? root.b.settings() : null
-        if (s && s.sideFolded !== v) s.sideFolded = v
+        if (s && s.sideFolded !== v) s.setSideFolded(v)
     }
     // fullOpen：页面是否处于"全屏页"状态（拦住底下页面的交互）
     readonly property bool fullOpen: versionsOpen || accountOpen || resDetailOpen || settingsOpen || prefsOpen
