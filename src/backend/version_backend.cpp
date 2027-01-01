@@ -6207,6 +6207,10 @@ if (!loaderDlUrl.isEmpty()) {
         // downloadWithReply 下载到临时文件（>4MB 自动分片，驿道内建停滞检测/重试）；
         // 完成回调读入内存 → handleLoaderData（原语义完整保留：进度/100KB 校验/fallback/取消）。
         auto handleLoaderData = [this, installName, loaderType, mcVersion, loaderVersion, forgeInstallerBranch, loaderDlStepIdx, ctx](const QByteArray& data) {
+            if (!ctx || ctx->abandoned || ctx->failed) {
+                qCInfo(logVersion) << QStringLiteral("[Coordinator] Loader 回调到达时任务已取消，忽略: %1").arg(installName);
+                return;
+            }
             if (data.size() < 102400) {
                 qWarning() << "[Coordinator] Loader download too small:" << data.size();
                 updateStep(installName, loaderDlStepIdx, QStringLiteral("failed"), 0, data.size(), 0);
@@ -6340,6 +6344,12 @@ if (!loaderDlUrl.isEmpty()) {
                     if (ctx) ctx->loaderDlHandle = nullptr;
                     if (auto* ds = dlSession(installName))
                         ds->loaderDownloadActive = false;   // 2026-08-15 复位
+                    // 取消/失败后上下文已废弃：丢弃结果，绝不再触发验证/安装回调
+                    // （ctx 与 installer 已标记 abandoned，继续调用会落到悬垂对象上崩溃）
+                    if (!ctx || ctx->abandoned || ctx->failed) {
+                        QFile::remove(tmpPath);
+                        return;
+                    }
                     if (!ok) {
                         qWarning() << "[Coordinator] Loader download failed (驿道):" << err;
                         QFile::remove(tmpPath);
@@ -6429,6 +6439,7 @@ if (!loaderDlUrl.isEmpty()) {
                 auto fbIdx = QSharedPointer<int>::create(0);
                 auto tryFb = QSharedPointer<std::function<void()>>::create();
                 *tryFb = [=]() {
+                    if (!ctx || ctx->abandoned || ctx->failed) return;
                     if (*fbIdx >= fallbackUrls.size()) {
                         if (ctx->failed) {
                             // 取消中：不再 fallback / 不再收尾（取消分支已处理卡片与通知）
@@ -8238,7 +8249,9 @@ void VersionBackend::schedulePurgeModpackSessions(const QString& cardId,
                 QTimer::singleShot(1000, self.data(), [keep]() { (*keep)(); });
         }
     };
-    QTimer::singleShot(3000, this, [purge]() { (*purge)(); });
+    // 旧会话可能仍有取消后迟到的网络/安装回调；等任务收尾窗口过去再摘除，
+    // 期间会话已永久抑制为独立卡片，不会在进度页复活。
+    QTimer::singleShot(60000, this, [purge]() { (*purge)(); });
 }
 
 void VersionBackend::setTaskCardRetry(const QString& cardId, bool canRetry, const QString& error)
@@ -10447,16 +10460,6 @@ void VersionBackend::destroyMergedContext(const QString& installId)
         timer->start();
     }
 
-    // Delete owned children
-    if (ctx->mcDownloader) {
-        ctx->mcDownloader->disconnect();
-        ctx->mcDownloader->deleteLater();
-    }
-    if (ctx->installer) {
-        ctx->installer->disconnect();
-        ctx->installer->deleteLater();
-    }
-
     // ── 延迟销毁（2026-11-05 取消崩溃修复）──
     // 实测：cancel 后 ctx 在 0.9s 被 delete，而驿道安装器分片下载在 1.4s 后才重新启动，
     // 其完成回调解引用已释放的 ctx → 0xFFFFFFFFFFFFFFFF 读冲突崩溃。
@@ -10464,6 +10467,21 @@ void VersionBackend::destroyMergedContext(const QString& installId)
     // 再把 delete 推迟 30s，覆盖所有在途请求与重试定时器。
     ctx->failed = true;
     ctx->abandoned = true;
+
+    // Delete owned children
+    if (ctx->mcDownloader) {
+        ctx->mcDownloader->disconnect();
+        ctx->mcDownloader->deleteLater();
+    }
+    // installer 必须与 ctx 同寿命延迟释放：取消发生在加载器主文件下载中时，
+    // 驿道完成回调可能晚于取消到达并调用 ctx->installer->installForgeFromData；
+    // 旧实现立即 deleteLater(installer) → 回调落到已释放对象（悬垂 this）→ 崩溃。
+    if (auto* install = ctx->installer) {
+        install->disconnect();
+        QTimer::singleShot(30000, this, [install]() {
+            if (install) install->deleteLater();
+        });
+    }
     QTimer::singleShot(30000, this, [ctx]() {
         delete ctx;
     });
