@@ -10060,6 +10060,11 @@
         <source>导入失败</source>
         <translation>导入失败</translation>
     </message>
+    <message>
+        <location filename="../ui/pages/VsModsPane.qml" line="153"/>
+        <source>检查更新</source>
+        <translation>检查更新</translation>
+    </message>
 </context>
 <context>
     <name>VsOverviewPane</name>
@@ -10971,6 +10976,237 @@
     <message>
         <source>疑似相关关键词（不保证）：%1</source>
         <translation>疑似相关关键词（不保证）：%1</translation>
+    </message>
+</context>
+<context>
+    <name>ShadowLauncher::ModUpdateBackend</name>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="42"/>
+        <source>共享目录，更新会影响其他共用实例</source>
+        <translation>共享目录，更新会影响其他共用实例</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="42"/>
+        <source>当前实例</source>
+        <translation>当前实例</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="151"/>
+        <source>无法确定游戏版本或加载器，请刷新版本列表后重试</source>
+        <translation>无法确定游戏版本或加载器，请刷新版本列表后重试</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="152"/>
+        <source>当前实例没有可检查的 Mod</source>
+        <translation>当前实例没有可检查的 Mod</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="154"/>
+        <source>正在按游戏版本和加载器检查更新…</source>
+        <translation>正在按游戏版本和加载器检查更新…</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="161"/>
+        <location filename="../src/backend/mod_update_backend.cpp" line="202"/>
+        <source>已取消，未修改 Mod</source>
+        <translation>已取消，未修改 Mod</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="163"/>
+        <source>共 %1 个，找到 %2 个正式版更新，%3 个未识别</source>
+        <translation>共 %1 个，找到 %2 个正式版更新，%3 个未识别</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="165"/>
+        <source>。部分查询失败，请重试</source>
+        <translation>。部分查询失败，请重试</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="166"/>
+        <source>。仅检查了 Modrinth</source>
+        <translation>。仅检查了 Modrinth</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="177"/>
+        <location filename="../src/backend/mod_update_backend.cpp" line="206"/>
+        <source>实例已变化或游戏正在运行，请关闭游戏后重新检查</source>
+        <translation>实例已变化或游戏正在运行，请关闭游戏后重新检查</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="192"/>
+        <source>正在下载并校验 %1 个 Mod…</source>
+        <translation>正在下载并校验 %1 个 Mod…</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="211"/>
+        <source>已更新 %1 个 Mod，旧文件已备份</source>
+        <translation>已更新 %1 个 Mod，旧文件已备份</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="66"/>
+        <source>等待下载</source>
+        <translation>等待下载</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="67"/>
+        <source>下载中</source>
+        <translation>下载中</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="68"/>
+        <source>校验中</source>
+        <translation>校验中</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="69"/>
+        <source>已校验，等待替换</source>
+        <translation>已校验，等待替换</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="70"/>
+        <source>已更新</source>
+        <translation>已更新</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="71"/>
+        <source>已取消</source>
+        <translation>已取消</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="72"/>
+        <source>更新未完成</source>
+        <translation>更新未完成</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="122"/>
+        <source>下载完成，正在校验并准备替换 Mod…</source>
+        <translation>下载完成，正在校验并准备替换 Mod…</translation>
+    </message>
+</context>
+<context>
+    <name>ModUpdates</name>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="301"/>
+        <source>无法创建更新临时目录</source>
+        <translation>无法创建更新临时目录</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="313"/>
+        <source>文件名冲突或下载信息无效，未替换任何 Mod：%1</source>
+        <translation>文件名冲突或下载信息无效，未替换任何 Mod：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="327"/>
+        <source>下载或校验失败，未替换任何 Mod：%1</source>
+        <translation>下载或校验失败，未替换任何 Mod：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="332"/>
+        <source>写入临时文件失败，未替换任何 Mod：%1</source>
+        <translation>写入临时文件失败，未替换任何 Mod：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="340"/>
+        <source>下载的文件不是可识别的 Mod：%1</source>
+        <translation>下载的文件不是可识别的 Mod：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="353"/>
+        <source>原文件已变化，请重新检查：%1</source>
+        <translation>原文件已变化，请重新检查：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="365"/>
+        <source>当前无法替换，请关闭游戏后重新检查</source>
+        <translation>当前无法替换，请关闭游戏后重新检查</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="371"/>
+        <source>无法创建备份目录，更新已停止</source>
+        <translation>无法创建备份目录，更新已停止</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="391"/>
+        <source>恢复不完整，请检查备份目录：%1</source>
+        <translation>恢复不完整，请检查备份目录：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="393"/>
+        <source>替换失败，已保留原版本。请检查文件占用或重名</source>
+        <translation>替换失败，已保留原版本。请检查文件占用或重名</translation>
+    </message>
+</context>
+<context>
+    <name>ModUpdatesDialog</name>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="96"/>
+        <source>Mod 更新</source>
+        <translation>Mod 更新</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="232"/>
+        <source>当前 %1</source>
+        <translation>当前 %1</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="240"/>
+        <source>更新至 %1</source>
+        <translation>更新至 %1</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="248"/>
+        <source>已禁用 · %1</source>
+        <translation>已禁用 · %1</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="296"/>
+        <source>仅更新勾选项，保留旧文件和原启停状态。</source>
+        <translation>仅更新勾选项，保留旧文件和原启停状态。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="309"/>
+        <source>全选</source>
+        <translation>全选</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="309"/>
+        <source>取消全选</source>
+        <translation>取消全选</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="321"/>
+        <source>重新检查</source>
+        <translation>重新检查</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="326"/>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="326"/>
+        <source>关闭</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="334"/>
+        <source>更新选中项 (%1)</source>
+        <translation>更新选中项 (%1)</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="133"/>
+        <source>总下载进度 · %1 · %2 / %3</source>
+        <translation>总下载进度 · %1 · %2 / %3</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="145"/>
+        <source>总速度 %1</source>
+        <translation>总速度 %1</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="315"/>
+        <source>返回选择</source>
+        <translation>返回选择</translation>
     </message>
 </context>
 </TS>

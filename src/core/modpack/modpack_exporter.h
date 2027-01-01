@@ -36,6 +36,7 @@ public:
 
     void setGameDir(const QString& dir);
     void setCurseForgeApiKey(const QString& key) { m_cfApiKey = key; }
+    QString curseForgeApiKey() const { return m_cfApiKey; }
 
     bool isBusy() const { return m_busy; }
     qreal progress() const { return m_progress; }

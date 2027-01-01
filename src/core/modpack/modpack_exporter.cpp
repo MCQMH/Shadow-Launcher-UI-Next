@@ -8,6 +8,7 @@
 // ZipArchive 单工作线程串行调用（miniz 内部持 FILE* 状态）。
 
 #include "modpack_exporter.h"
+#include "modpack_common.h"
 #include "../cf_key_crypto.h"
 #if __has_include("../cf_api_key_local.h")
 #include "../cf_api_key_local.h"
@@ -535,59 +536,6 @@ QVariantMap ModpackExporter::exportContext(const QString& versionId) const
     ctx.insert(QStringLiteral("shaderItems"),
                subItems(contentRoot + QStringLiteral("/shaderpacks"), QString()));
     return ctx;
-}
-
-// ═════════════════════════════════════════════════════════════════════════════
-// CurseForge fingerprint：MurmurHash2 32 位，种子 1，计算前剔除 \t\n\r 空格
-// （主流启动器 LocalResourceFile.CurseForgeHash 同款，CF 官方指纹算法）
-// ═════════════════════════════════════════════════════════════════════════════
-
-static quint32 cfMurmurHash2(const QByteArray& raw)
-{
-    QByteArray d;
-    d.reserve(raw.size());
-    for (char b : raw) {
-        if (b == 9 || b == 10 || b == 13 || b == 32) continue;
-        d.append(b);
-    }
-    const int len = d.size();
-    const auto* p = reinterpret_cast<const unsigned char*>(d.constData());
-    quint32 h = 1u ^ static_cast<quint32>(len);   // seed = 1
-    const quint32 m = 0x5BD1E995u;
-    int i = 0;
-    while (i + 4 <= len) {
-        quint32 k = p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | (p[i + 3] << 24);
-        i += 4;
-        k *= m; k ^= k >> 24; k *= m;
-        h *= m; h ^= k;
-    }
-    switch (len - i) {
-    case 3: h ^= p[i] | (p[i + 1] << 8); h ^= static_cast<quint32>(p[i + 2]) << 16; h *= m; break;
-    case 2: h ^= p[i] | (p[i + 1] << 8); h *= m; break;
-    case 1: h ^= p[i]; h *= m; break;
-    }
-    h ^= h >> 13; h *= m; h ^= h >> 15;
-    return h;
-}
-
-// CF downloadUrl 域名变体展开（主流启动器 ResourceVersion.ParseCurseForgeDownloadUrls 同款）
-static QStringList expandCfDownloadUrls(const QString& url)
-{
-    QStringList out;
-    QString v1 = url;
-    out << v1.replace(QStringLiteral("-service.overwolf.wtf"), QStringLiteral(".forgecdn.net"))
-              .replace(QStringLiteral("://edge."), QStringLiteral("://mediafilez."))
-              .replace(QStringLiteral("://media."), QStringLiteral("://mediafilez."));
-    QString v2 = url;
-    out << v2.replace(QStringLiteral("://edge."), QStringLiteral("://mediafilez."))
-              .replace(QStringLiteral("://media."), QStringLiteral("://mediafilez."));
-    QString v3 = url;
-    out << v3.replace(QStringLiteral("-service.overwolf.wtf"), QStringLiteral(".forgecdn.net"));
-    QString v4 = url;
-    out << v4.replace(QStringLiteral("://media."), QStringLiteral("://edge."));
-    out << url;
-    out.removeDuplicates();
-    return out;
 }
 
 // 同步 POST（worker 线程内 QNAM + QEventLoop，超时 20s），成功返回响应体

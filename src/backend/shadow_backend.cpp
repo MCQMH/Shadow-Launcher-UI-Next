@@ -21,6 +21,8 @@
 #include "../core/modpack/modpack_common.h"
 #include "../core/modpack/modpack_exporter.h"
 #include "../core/local_mod_manager.h"
+#include "../core/cf_api.h"
+#include "mod_update_backend.h"
 #include "../multiplayer/multiplayer_manager.h"
 #include "../multiplayer/relay_crypto.h"
 #include "../utils/secure_wipe.h"
@@ -313,6 +315,38 @@ ShadowBackend::ShadowBackend(QObject* parent)
     m_localMods = new LocalModManager(this);
     m_modpackImporter = new ModpackImporter(this);
     m_modpackExporter = new ModpackExporter(this);
+    m_modUpdates = new ModUpdateBackend([this](const QString& id) {
+        ModUpdates::Context ctx;
+        if (!VersionBackend::isValidVersionName(id)) return ctx;
+        for (const auto& item : std::as_const(m_versionDetails)) {
+            const auto version = item.toMap();
+            if (version.value("id").toString() != id) continue;
+            ctx.mc = version.value("mcVersion").toString();
+            ctx.loader = version.value("loaderType").toString().toLower();
+            ctx.cfLoader = CfApi::loaderTypeFor(ctx.loader);
+            const QString gameDir = m_settings->getVersionGameDir(id);
+            if (gameDir.isEmpty()) break;
+            // 与 Launcher 使用的游戏目录一致，解析已有目录的别名和联接。
+            const auto modsPath = [](const QString& path) {
+                const QFileInfo info(QDir(path).filePath("mods"));
+                const QString canonical = info.canonicalFilePath();
+                return canonical.isEmpty() ? info.absoluteFilePath() : canonical;
+            };
+            ctx.dir = modsPath(gameDir);
+            ctx.shared = QDir(ctx.dir) == QDir(modsPath(m_app->gameDir()));
+            ctx.inUse = isLaunching() || modpackBusy();
+            for (const auto& game : m_launch->runningGames()) {
+                const auto runDir = game.toMap().value("runDir").toString();
+                // 路径未知时不能证明目标目录没有被占用。
+                if (runDir.isEmpty() || QDir(modsPath(runDir)) == QDir(ctx.dir)) {
+                    ctx.inUse = true;
+                    break;
+                }
+            }
+            break;
+        }
+        return ctx;
+    }, [this] { return static_cast<ModpackExporter*>(m_modpackExporter)->curseForgeApiKey(); }, this);
     {
         auto* exporter = qobject_cast<ModpackExporter*>(m_modpackExporter);
         if (exporter)

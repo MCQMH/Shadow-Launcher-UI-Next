@@ -162,6 +162,7 @@ class ShadowBackend : public QObject {
     Q_PROPERTY(QObject* modpackImporter READ modpackImporter CONSTANT)
     Q_PROPERTY(bool modpackBusy READ modpackBusy NOTIFY modpackBusyChanged)
     Q_PROPERTY(QObject* modpackExporter READ modpackExporter CONSTANT)
+    Q_PROPERTY(QObject* modUpdates READ modUpdates CONSTANT)
 
     // ── 外部 .minecraft 文件夹（选择/识别/读取，2026-08-18）──
     Q_PROPERTY(QObject* mcFolder READ mcFolder CONSTANT)
@@ -775,6 +776,7 @@ public:
     // ── Modpack Import ──
     QObject* modpackImporter() const { return m_modpackImporter; }
     QObject* modpackExporter() const { return m_modpackExporter; }
+    QObject* modUpdates() const { return m_modUpdates; }
 
     // ── Update ──
     Q_INVOKABLE void checkForUpdate();
@@ -1066,6 +1068,7 @@ private:
     class GeoIpService* m_geoIp = nullptr;
     QObject* m_modpackImporter = nullptr;
     QObject* m_modpackExporter = nullptr;
+    QObject* m_modUpdates = nullptr;
     MinecraftFolderBackend* m_mcFolder = nullptr;
 
     int m_lastLoginMode = 1;

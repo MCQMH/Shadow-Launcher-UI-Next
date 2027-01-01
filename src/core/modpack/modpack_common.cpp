@@ -7,6 +7,54 @@
 
 namespace ShadowLauncher {
 
+quint32 cfMurmurHash2(const QByteArray& raw)
+{
+    QByteArray d;
+    d.reserve(raw.size());
+    for (char b : raw) {
+        if (b == 9 || b == 10 || b == 13 || b == 32) continue;
+        d.append(b);
+    }
+    const int len = d.size();
+    const auto* p = reinterpret_cast<const unsigned char*>(d.constData());
+    quint32 h = 1u ^ static_cast<quint32>(len);   // seed = 1
+    const quint32 m = 0x5BD1E995u;
+    int i = 0;
+    while (i + 4 <= len) {
+        quint32 k = p[i] | (p[i + 1] << 8) | (p[i + 2] << 16) | (p[i + 3] << 24);
+        i += 4;
+        k *= m; k ^= k >> 24; k *= m;
+        h *= m; h ^= k;
+    }
+    switch (len - i) {
+    case 3: h ^= p[i] | (p[i + 1] << 8); h ^= static_cast<quint32>(p[i + 2]) << 16; h *= m; break;
+    case 2: h ^= p[i] | (p[i + 1] << 8); h *= m; break;
+    case 1: h ^= p[i]; h *= m; break;
+    }
+    h ^= h >> 13; h *= m; h ^= h >> 15;
+    return h;
+}
+
+// CF downloadUrl 域名变体展开（主流启动器 ResourceVersion.ParseCurseForgeDownloadUrls 同款）
+QStringList expandCfDownloadUrls(const QString& url)
+{
+    QStringList out;
+    QString v1 = url;
+    out << v1.replace(QStringLiteral("-service.overwolf.wtf"), QStringLiteral(".forgecdn.net"))
+              .replace(QStringLiteral("://edge."), QStringLiteral("://mediafilez."))
+              .replace(QStringLiteral("://media."), QStringLiteral("://mediafilez."));
+    QString v2 = url;
+    out << v2.replace(QStringLiteral("://edge."), QStringLiteral("://mediafilez."))
+              .replace(QStringLiteral("://media."), QStringLiteral("://mediafilez."));
+    QString v3 = url;
+    out << v3.replace(QStringLiteral("-service.overwolf.wtf"), QStringLiteral(".forgecdn.net"));
+    QString v4 = url;
+    out << v4.replace(QStringLiteral("://media."), QStringLiteral("://edge."));
+    out << url;
+    out.removeDuplicates();
+    return out;
+}
+
 bool parseLoaderId(const QString& rawId, QString* loaderType, QString* loaderVersion, QString* error)
 {
     if (loaderType) loaderType->clear();

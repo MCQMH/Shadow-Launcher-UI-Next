@@ -36,7 +36,7 @@ cmake --build build --target clean
 
 ## 界面实现约束
 
-这些都不是风格偏好，是踩过的坑，改界面前先读。设计层面的规范（首屏准入、Token、验收 rubric）在 [design/DESIGN_SPEC.md](design/DESIGN_SPEC.md)。
+这些都不是风格偏好，是踩过的坑，改界面前先读。团队内部设计规范见 [Shadow Launcher 开发文档](https://github.com/ShadowLauncher-Dev-Team/Shadow-Launcher-Dev-Docs)。
 
 1. **图标一律 SVG**（`icons/lucide/*.svg`），禁止 emoji 或 Unicode 符号当图标。
 2. **禁止 `SpringAnimation`**：实测数值会发散到 `-Infinity`，控件直接消失。
@@ -47,13 +47,10 @@ cmake --build build --target clean
 
 ## 文档索引
 
-- [CODE_INDEX.md](CODE_INDEX.md) —— 全量代码索引（模块职责、关键函数、改动的来龙去脉）
-- [DOWNLOAD_CONTRACT.md](DOWNLOAD_CONTRACT.md) —— 下载引擎的接口契约与状态机
-- [design/DESIGN_SPEC.md](design/DESIGN_SPEC.md) —— 界面设计规范与历次验收记录
-- [PROJECT_STATUS.md](PROJECT_STATUS.md) —— 当前阶段与已知问题
+团队内部开发文档统一在 [Shadow Launcher Dev Docs](https://github.com/ShadowLauncher-Dev-Team/Shadow-Launcher-Dev-Docs) 维护，包括代码索引、变更记录、模块契约和设计规范。
 
 ## 改动习惯
 
-- 每完成一处功能改动，同步更新 [CODE_INDEX.md](CODE_INDEX.md)（模块职责、关键函数、为什么这么改）。
-- 下载相关的改动先读 [DOWNLOAD_CONTRACT.md](DOWNLOAD_CONTRACT.md)：里面有状态机和失败重试的约定，绕开它改很容易把「断点续传」变成「每次从零开始」。
+- 每完成一处功能改动，在开发文档仓库同步更新对应模块及变更记录；新增或移动代码文件时维护该仓库的代码索引。
+- 下载相关改动先查阅开发文档仓库的下载引擎模块契约。
 - 界面改动要在真机上跑起来看，不能只看 diff。
