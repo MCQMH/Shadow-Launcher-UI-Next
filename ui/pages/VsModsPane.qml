@@ -98,7 +98,12 @@ Item {
         Item {
             id: toolbar
             width: parent.width
-            readonly property bool wrap: width < tools.implicitWidth + actions.implicitWidth + 12
+            // 用实际渲染宽度判断换行：SField 的 implicitWidth 固定 240，宽度被压缩后
+            // Row.implicitWidth 仍按 240 计，会误判空间不足而把右侧按钮挤到第二行。
+            readonly property real toolsWidth: searchField.width
+                + (info.visible ? 8 + info.width : 0)
+                + 8 + refreshBtn.implicitWidth + 8 + folderBtn.implicitWidth
+            readonly property bool wrap: width < toolsWidth + actions.implicitWidth + 8
             height: wrap ? 80 : 36
             Row {
                 id: tools
@@ -106,6 +111,7 @@ Item {
                 anchors.top: parent.top
                 spacing: 8
                 SField {
+                    id: searchField
                     width: Math.min(218, Math.max(120, toolbar.width - info.width - 242))
                     height: 36
                     label: qsTr("搜索 Mod")
@@ -121,6 +127,7 @@ Item {
                     font.pixelSize: 11
                 }
                 SButton {
+                    id: refreshBtn
                     kind: 1
                     height: 32
                     radius: 2
@@ -132,6 +139,7 @@ Item {
                     }
                 }
                 SButton {
+                    id: folderBtn
                     kind: 1
                     height: 32
                     radius: 2
@@ -142,7 +150,8 @@ Item {
             }
             Row {
                 id: actions
-                anchors.right: parent.right
+                // 单行时靠右与工具栏右边缘对齐；换到第二行时改回左对齐，避免两行一左一右错位。
+                x: toolbar.wrap ? 0 : toolbar.width - implicitWidth
                 y: toolbar.wrap ? 44 : 2
                 spacing: 8
                 SButton {
