@@ -196,17 +196,14 @@ Item {
             }
 
             // MCQMH: 整条品牌区可点，用来折叠/展开侧栏（稿子里没有单独画折叠按钮）
+            // 这里不挂悬停提示：品牌行就在窗口最顶部，气泡只能挤在顶栏标题上，
+            // 看着像「侧栏不显示的地方冒出提示」（用户报的 bug）。悬停光标变手型足够。
             MouseArea {
                 id: brandHover
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.foldToggled()
-                // MCQMH: 悬停提示 —— 折叠态这张是启动器图标，提示启动器名；展开态提示「收起侧栏」
-                onContainsMouseChanged: {
-                    if (containsMouse) root.showTip(root.narrow ? "Shadow Launcher" : qsTr("收起侧栏"), brandRow)
-                    else root.hideTip()
-                }
             }
         }
 
