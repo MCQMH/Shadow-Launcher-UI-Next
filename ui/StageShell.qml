@@ -13,140 +13,96 @@ Item {
     id: root
     property Window hostWindow: null
 
-    // ── Windows 系统通知（开始安装 / 安装Minecraft时出错 / 成功）──────────────
-    // MCQMH: 按稿子的三条通知接入系统通知：卡片头部应用名由系统填「Shadow Launcher」，
-    // 加粗行是动作（开始安装 / 出错 / 成功），下面一行是目标实例名或补充说明。
-    // 非 Windows 上 winNotify.available() 为 false，整段静默跳过，不写平台分支。
-    property bool _nWasInstalling: false
-    property string _nLabel: ""
+    // 安装卡片已覆盖版本、整合包和文件下载，按 iid 跟踪生命周期。
+    // fileDl 只服务资源详情页，不重复参与任务栏汇总。
+    property var _taskStates: ({})
+    property bool _taskbarActive: false
 
-    // 从安装卡片里取本次任务的名字（整合包卡片的 name 是「导入整合包：XXX」，通知里只要名字）
-    function _notifyLabel() {
-        var b = root.b
-        if (!b || !b.installCardsModel) return ""
-        var m = b.installCardsModel
-        if (!m.count || !m.cardDataAt) return ""
-        var want = String(b.installVersionId || "")
-        var fallback = ""
-        for (var i = 0; i < m.count; ++i) {
-            var r = m.cardDataAt(i)
-            if (!r) continue
-            var nm = String(r.name || "").replace(/^导入整合包[：:]\s*/, "")
-            if (!nm.length) continue
-            if (!fallback.length) fallback = nm
-            if (want.length && String(r.iid) === want) return nm
+    function _cardState(card) {
+        if (card.failed) {
+            var error = String(card.error || "")
+            if (error === qsTranslate("ShadowLauncher::VersionBackend", "已取消")
+                    || error === qsTranslate("ShadowLauncher::ShadowBackend", "已取消")
+                    || error === qsTranslate("ShadowLauncher::ModpackInstallTask", "已取消"))
+                return "cancelled"
+            return "failed"
         }
-        return fallback
+        // 资源字节全部收到后还要校验，后端真正完成时才会关闭取消按钮。
+        if (card.progress >= 1 && (card.type !== "resource" || !card.canCancel))
+            return "done"
+        return "active"
     }
 
-    // MCQMH: 任务栏进度条 —— 安装/下载进行中时把总体进度画到任务栏按钮上（同 PCL）
-    // 进度取安装卡片的总进度（卡片涵盖版本安装、整合包导入、资源下载三类任务）；
-    // 失败时置红，取消/完成后清掉，绝不让任务栏长期挂着一个假的百分比。
-    function _taskbarProgress() {
-        var sum = 0, n = 0, failed = false
-        // ① 安装卡片：版本安装 / 整合包导入 / 资源安装
-        var b = root.b
-        if (b && b.installCardsModel) {
-            var m = b.installCardsModel
-            if (m.count && m.cardDataAt) {
-                for (var i = 0; i < m.count; ++i) {
-                    var r = m.cardDataAt(i)
-                    if (!r) continue
-                    if (r.failed) { failed = true; continue }
-                    var p = Number(r.progress || 0)
-                    if (!isFinite(p)) p = 0
-                    sum += Math.max(0, Math.min(1, p))
-                    n++
+    function _updateTaskbar() {
+        var model = root.b ? root.b.installCardsModel : null
+        if (!model || !model.cardDataAt) return
+        var next = {}, sum = 0, count = 0
+        var finished = false, failed = false
+        for (var i = 0; i < model.count; ++i) {
+            var card = model.cardDataAt(i)
+            if (!card || !card.iid) continue
+            var key = "$" + card.iid
+            var state = root._cardState(card)
+            var previous = root._taskStates[key]
+            next[key] = state
+            var label = String(card.name || "").replace(/^导入整合包[：:]\s*/, "")
+            var notifyInstall = card.type !== "resource" && label.length > 0 && winNotify
+
+            if (state === "active") {
+                var progress = Number(card.progress || 0)
+                sum += isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0
+                count++
+                if (previous !== "active" && notifyInstall)
+                    winNotify.notify(qsTr("开始安装"), label, "info")
+            } else if (previous === "active") {
+                // 仅处理本次从进行中变到终态的任务，历史卡片不会污染新任务。
+                if (state === "failed") {
+                    failed = true
+                    if (notifyInstall)
+                        winNotify.notify(qsTr("安装Minecraft时出错"),
+                                         qsTr("回到 Shadow Launcher 以了解详细信息"), "error")
+                } else if (state === "done") {
+                    finished = true
+                    if (notifyInstall)
+                        winNotify.notify(qsTr("成功"), qsTr("%1 现在可用").arg(label), "info")
                 }
             }
         }
-        // ② 文件下载（模组/资源）：后端只发信号没有 model，进度在 fileDl 表里，
-        //    不并进来就会出现「下载页在跑、任务栏空着」——用户要的是下载总进度。
-        for (var k = 0; k < root.fileDl.length; ++k) {
-            var d = root.fileDl[k]
-            if (d.state !== "run") continue
-            var dp = 0
-            if (d.received < 0) dp = 1                    // 已完成（received 被置 -1）
-            else if (d.total > 0) dp = d.received / d.total
-            sum += Math.max(0, Math.min(1, dp))
-            n++
-        }
-        if (n === 0) return failed ? { value: -1, failed: true } : -1
-        return { value: sum / n, failed: failed }
-    }
-
-    // MCQMH: 有活儿在跑吗（安装或文件下载）—— 任务栏进度只在这期间刷新
-    function _hasActiveTask() {
-        if (root._nWasInstalling) return true
-        for (var i = 0; i < root.fileDl.length; ++i)
-            if (root.fileDl[i].state === "run") return true
-        return false
-    }
-    function _updateTaskbar() {
+        root._taskStates = next
+        root._taskbarActive = count > 0
         if (!winTaskbar) return
-        var st = root._taskbarProgress()
-        if (st === -1) { winTaskbar.clear(); return }
-        if (st.failed) { winTaskbar.setState("error"); return }
-        winTaskbar.setProgress(st.value)
-    }
 
+        // 并行任务还在运行时继续显示它们的进度，终态仅用于最后一个任务收尾。
+        if (count > 0) {
+            taskbarClearTimer.stop()
+            winTaskbar.setProgress(sum / count)
+        } else if (finished || failed) {
+            if (failed) winTaskbar.setState("error")
+            else winTaskbar.setProgress(1.0)
+            taskbarClearTimer.restart()
+        } else if (!taskbarClearTimer.running) {
+            winTaskbar.clear()
+        }
+    }
 
     Timer {
         id: taskbarTimer
         interval: 500
         repeat: true
-        running: root._hasActiveTask()
+        running: root._taskbarActive
         onTriggered: root._updateTaskbar()
-        // MCQMH: 起手/收尾各刷一次，不必等 500ms 轮询；全部结束立刻收条，不留残余百分比
-        // （用 Timer 自带的 running 变化，别给自定义属性挂 onXxxChanged —— 名字写错会让
-        //  整个 StageShell 加载失败，窗口起不来，直接闪退）
-        onRunningChanged: {
-            if (!winTaskbar) return
-            if (running) root._updateTaskbar()
-            else winTaskbar.clear()
-        }
     }
     Timer {
         id: taskbarClearTimer
         interval: 5000
         repeat: false
-        onTriggered: if (winTaskbar) winTaskbar.clear()
+        onTriggered: if (winTaskbar && !root._taskbarActive) winTaskbar.clear()
     }
 
     Connections {
-        target: root.b
-        function onInstallStateChanged() {
-            var b = root.b
-            if (!b) return
-            var on = !!b.installing
-            // 只在「无→有」的抬升沿发一次，安装过程中的状态刷新不重复弹
-            if (on && !root._nWasInstalling) {
-                root._nLabel = root._notifyLabel()
-                if (root._nLabel.length && winNotify) winNotify.notify(qsTr("开始安装"), root._nLabel, "info")
-            }
-            root._nWasInstalling = on
-        }
-        function onInstallFinished(success) {
-            // MCQMH: 结束态的任务栏进度：成功的直接写满再清，失败的留红 5 秒后清，
-            // 不让任务栏长期挂着一个假的百分比或永久红条
-            if (winTaskbar) {
-                if (success) winTaskbar.setProgress(1.0)
-                else winTaskbar.setState("error")
-                taskbarClearTimer.restart()
-            }
-            if (winNotify) {
-                var label = root._nLabel.length ? root._nLabel : root._notifyLabel()
-                if (success) {
-                    winNotify.notify(qsTr("成功"), qsTr("%1 现在可用").arg(label), "info")
-                } else {
-                    // 稿子原句：安装Minecraft时出错 / 回到 Shadow Launcher 以了解详细信息
-                    winNotify.notify(qsTr("安装Minecraft时出错"),
-                                     qsTr("回到 Shadow Launcher 以了解详细信息"), "error")
-                }
-            }
-            root._nWasInstalling = false
-            root._nLabel = ""
-        }
+        target: root.b ? root.b.installCardsModel : null
+        function onGenerationChanged() { root._updateTaskbar() }
+        function onTaskStateChanged() { root._updateTaskbar() }
     }
 
     // ── 配色方案：后端是唯一真源，Theme.scheme 只是它的镜像 ──
@@ -678,6 +634,7 @@ Item {
         if (winNotify && root.hostWindow) winNotify.attach(root.hostWindow)
         // MCQMH: 任务栏进度条同样要一个 HWND
         if (winTaskbar && root.hostWindow) winTaskbar.attach(root.hostWindow)
+        root._updateTaskbar()
         // 配色方案：后端是唯一真源，启动时先同步一次
         Theme.scheme = root.colorScheme
         // MCQMH: 侧栏收缩同理：上次收着，这次启动就直接是图标轨道

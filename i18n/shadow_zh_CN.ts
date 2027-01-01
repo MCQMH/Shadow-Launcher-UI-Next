@@ -2546,6 +2546,16 @@
         <source>如果觉得启动器不错，也可以支持一下作者老大，毕竟作者老大为启动器付出很多，很辛苦的 &gt;_&lt;</source>
         <translation>如果觉得启动器不错，也可以支持一下作者老大，毕竟作者老大为启动器付出很多，很辛苦的 &gt;_&lt;</translation>
     </message>
+    <message>
+        <location filename="../ui/pages/SetAboutPane.qml" line="415"/>
+        <source>算了</source>
+        <translation>算了</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAboutPane.qml" line="477"/>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
 </context>
 <context>
     <name>SetAdvancedPane</name>
@@ -2693,6 +2703,36 @@
     <message>
         <source>动画速度已恢复默认</source>
         <translation>动画速度已恢复默认</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAppearancePane.qml" line="395"/>
+        <source>侧栏</source>
+        <translation>侧栏</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAppearancePane.qml" line="403"/>
+        <source>收缩侧栏</source>
+        <translation>收缩侧栏</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAppearancePane.qml" line="404"/>
+        <source>若开启，侧栏收成图标轨道，只保留图标。也可以直接点侧栏顶部的图标切换。</source>
+        <translation>若开启，侧栏收成图标轨道，只保留图标。也可以直接点侧栏顶部的图标切换。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAppearancePane.qml" line="829"/>
+        <source>启动</source>
+        <translation>启动</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAppearancePane.qml" line="837"/>
+        <source>准备就绪时才显示</source>
+        <translation>准备就绪时才显示</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAppearancePane.qml" line="838"/>
+        <source>若开启，启动器启动不会显示 Logo。重启启动器后生效。</source>
+        <translation>若开启，启动器启动不会显示 Logo。重启启动器后生效。</translation>
     </message>
 </context>
 <context>

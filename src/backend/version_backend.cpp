@@ -363,7 +363,11 @@ VersionBackend::VersionBackend(QObject* parent)
 
 
 
-VersionBackend::~VersionBackend() = default;
+VersionBackend::~VersionBackend()
+{
+    if (m_verifyWorker) m_verifyWorker->cancel();
+    if (m_verifyThread) m_verifyThread->quit();
+}
 
 
 
@@ -4704,7 +4708,7 @@ void VersionBackend::verifyVersion(const QString& versionId)
 
     // ── Create worker + thread ──
 
-    m_verifyThread = new QThread(this);
+    m_verifyThread = new QThread;
 
     m_verifyWorker = new VerifyWorker;
 
@@ -4825,6 +4829,12 @@ void VersionBackend::verifyVersion(const QString& versionId)
 
 
 
+                // 先交还线程所有权，终态信号的同步接收者可能马上发起下一次校验。
+                QThread* thread = m_verifyThread;
+                m_verifyThread = nullptr;
+                m_verifyWorker = nullptr;
+                if (thread) thread->quit();
+
                 // 顺序同理：先清 running 再改阶段，前端才会收到 running=false
                 m_verifyRunning.storeRelease(0);
 
@@ -4836,24 +4846,6 @@ void VersionBackend::verifyVersion(const QString& versionId)
                     emit verifyFinished(allPassed);
 
 
-
-                // Cleanup worker + thread
-
-                m_verifyWorker->deleteLater();
-
-                m_verifyWorker = nullptr;
-
-                if (m_verifyThread) {
-
-                    // MCQMH: 去掉 wait(3000)——这是 UI 线程上的同步等待，取消/结束校验时
-                    // 窗口会僵住最多 3 秒。worker 已经发完结论，直接 quit 让它自行收尾。
-                    m_verifyThread->quit();
-
-                    m_verifyThread->deleteLater();
-
-                    m_verifyThread = nullptr;
-
-                }
 
                 // 排空待校验请求（并发守卫期间进来的那个）：不排空就永久挂着
                 drainPendingVerify();
@@ -4871,6 +4863,9 @@ void VersionBackend::verifyVersion(const QString& versionId)
     connect(m_verifyThread, &QThread::finished,
 
             m_verifyWorker, &QObject::deleteLater);
+
+    connect(m_verifyThread, &QThread::finished,
+            m_verifyThread, &QObject::deleteLater);
 
     m_verifyThread->start();
 
@@ -8379,9 +8374,11 @@ void InstallCardModel::updateProgressAndSpeed(int row, qreal progress, qint64 sp
     if (row < 0 || row >= m_cards.size()) return;
     // Poll 模式下只更新内部字段，不发射 dataChanged
     // QML 端通过 Timer 轮询 cardData() 获取最新值
+    const bool completionChanged = (m_cards[row].progress >= 1.0) != (progress >= 1.0);
     m_cards[row].progress = progress;
     m_cards[row].speed = speed;
     if (etaSeconds >= 0) m_cards[row].etaSeconds = etaSeconds;
+    if (completionChanged) emit taskStateChanged();
 }
 
 const InstallCard* InstallCardModel::cardAt(int row) const {
@@ -8396,7 +8393,11 @@ void InstallCardModel::setLiveSpeedProvider(std::function<qint64(int row)> provi
 void InstallCardModel::updateRow(int row, const InstallCard& card) {
     if (row < 0 || row >= m_cards.size()) return;
     // Poll 模式：只更新字段，不发射 dataChanged
+    const auto& old = m_cards[row];
+    const bool stateChanged = old.failed != card.failed || old.canCancel != card.canCancel
+        || ((old.progress >= 1.0) != (card.progress >= 1.0));
     m_cards[row] = card;
+    if (stateChanged) emit taskStateChanged();
 }
 
 // ── 原地更新步骤列表，保持 QVariantList 身份不变 ──

@@ -2582,6 +2582,16 @@
         <source>如果觉得启动器不错，也可以支持一下作者老大，毕竟作者老大为启动器付出很多，很辛苦的 &gt;_&lt;</source>
         <translation>If the launcher has been useful, you can also support the author - they put a lot into it and worked really hard &gt;_&lt;</translation>
     </message>
+    <message>
+        <location filename="../ui/pages/SetAboutPane.qml" line="415"/>
+        <source>算了</source>
+        <translation>Never mind</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAboutPane.qml" line="477"/>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
 </context>
 <context>
     <name>SetAdvancedPane</name>
@@ -2729,6 +2739,36 @@
     <message>
         <source>动画速度已恢复默认</source>
         <translation>Animation speed restored to default</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAppearancePane.qml" line="395"/>
+        <source>侧栏</source>
+        <translation>Sidebar</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAppearancePane.qml" line="403"/>
+        <source>收缩侧栏</source>
+        <translation>Collapse sidebar</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAppearancePane.qml" line="404"/>
+        <source>若开启，侧栏收成图标轨道，只保留图标。也可以直接点侧栏顶部的图标切换。</source>
+        <translation>Collapse the sidebar to icons only. You can also click the icon at the top of the sidebar to toggle it.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAppearancePane.qml" line="829"/>
+        <source>启动</source>
+        <translation>Startup</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAppearancePane.qml" line="837"/>
+        <source>准备就绪时才显示</source>
+        <translation>Show when ready</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAppearancePane.qml" line="838"/>
+        <source>若开启，启动器启动不会显示 Logo。重启启动器后生效。</source>
+        <translation>Skip the startup logo and show the launcher when it is ready. Takes effect after restarting the launcher.</translation>
     </message>
 </context>
 <context>

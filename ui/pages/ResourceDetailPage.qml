@@ -702,16 +702,16 @@ Item {
 
     // MCQMH: 在已装实例里找「同游戏版本 + 同加载器」且非整合包的目标（决定弹窗里那句「将安装至…」）
     function findInstallTarget() {
-        if (!page.b || !page.b.versionList) return null
-        var want = String(page.selLoader || "")
-        var list = page.b.versionList
+        if (!page.b || !page.b.versionDetails || !page.selGame) return null
+        var want = String(page.selLoader || "").toLowerCase()
+        var list = page.b.versionDetails
         for (var i = 0; i < list.length; ++i) {
             var v = list[i]
             if (!v || v.isModpack === true) continue
             if (String(v.mcVersion || "") !== String(page.selGame || "")) continue
             var lt = String(v.loaderType || "")
-            var isVanilla = (lt.length === 0 || lt === qsTr("原版"))
-            if (want.length > 0 ? (lt !== want) : !isVanilla) continue
+            var isVanilla = (lt.length === 0 || lt === qsTranslate("ShadowLauncher::ShadowBackend", "原版"))
+            if (want.length > 0 ? (lt.toLowerCase() !== want) : !isVanilla) continue
             var gd = String(page.b.getVersionGameDir(v.id) || "").replace(/[\\/]+$/, "")
             if (gd.length === 0) continue
             var modsDir = gd + "/mods"
@@ -728,7 +728,7 @@ Item {
         var t = page.installTargetInfo
         if (!t) return ""
         var ldr = t.loader.length > 0 ? t.loader : qsTr("原版")
-        return t.mc + " + " + ldr
+        return t.id + " (" + t.mc + " + " + ldr + ")"
     }
 
     // MCQMH: Mod 点安装先弹确认（整合包走命名框，其它类型仍走原下载流程）

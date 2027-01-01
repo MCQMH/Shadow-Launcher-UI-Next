@@ -92,6 +92,7 @@ public:
 
 signals:
     void generationChanged();
+    void taskStateChanged();
 
 private:
     QVector<InstallCard> m_cards;
