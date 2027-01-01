@@ -202,11 +202,6 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: root.foldToggled()
-                // MCQMH: 悬停提示 —— 折叠态这张是启动器图标，提示启动器名；展开态提示「收起侧栏」
-                onContainsMouseChanged: {
-                    if (containsMouse) root.showTip(root.narrow ? "Shadow Launcher" : qsTr("收起侧栏"), brandRow)
-                    else root.hideTip()
-                }
             }
         }
 

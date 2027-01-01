@@ -387,6 +387,28 @@ Item {
                 }
             }
 
+            // ── 侧栏 ──────────────────────────────────────────
+            // MCQMH: 侧栏收缩。开关和「点侧栏顶部品牌图标」写同一个值（general/sideFolded），
+            // 开着是 64 的图标轨道，关掉展回 208 的完整侧栏。
+            SetGroup {
+                width: parent.width
+                title: qsTr("侧栏")
+                opacity: pane.solo ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: Theme.durBase; easing.type: Theme.easeStandard } }
+                enabled: !pane.solo
+
+                SetRow {
+                    width: parent.width
+                    divider: false
+                    label: qsTr("收缩侧栏")
+                    desc: qsTr("若开启，侧栏收成图标轨道，只保留图标。也可以直接点侧栏顶部的图标切换。")
+                    SSwitch {
+                        checked: pane.s ? pane.s.sideFolded : false
+                        onToggled: (c) => { if (pane.s) pane.s.sideFolded = c }
+                    }
+                }
+            }
+
             // ── 启动页图片 ────────────────────────────────────
             SetGroup {
                 width: parent.width
@@ -796,28 +818,6 @@ Item {
                 opacity: pane.solo ? 0 : 1
                 Behavior on opacity { NumberAnimation { duration: Theme.durBase; easing.type: Theme.easeStandard } }
                 text: qsTr("支持 PNG / JPG / WEBP / BMP。图片会被复制到启动器数据目录，删除或移动原文件不会影响显示。")
-            }
-
-            // ── 侧栏 ──────────────────────────────────────────
-            // MCQMH: 侧栏收缩。开关和「点侧栏顶部品牌图标」写同一个值（general/sideFolded），
-            // 开着是 64 的图标轨道，关掉展回 208 的完整侧栏。
-            SetGroup {
-                width: parent.width
-                title: qsTr("侧栏")
-                opacity: pane.solo ? 0 : 1
-                Behavior on opacity { NumberAnimation { duration: Theme.durBase; easing.type: Theme.easeStandard } }
-                enabled: !pane.solo
-
-                SetRow {
-                    width: parent.width
-                    divider: false
-                    label: qsTr("收缩侧栏")
-                    desc: qsTr("若开启，侧栏收成图标轨道，只保留图标。也可以直接点侧栏顶部的图标切换。")
-                    SSwitch {
-                        checked: pane.s ? pane.s.sideFolded : false
-                        onToggled: (c) => { if (pane.s) pane.s.sideFolded = c }
-                    }
-                }
             }
 
             // ── 启动（个性化最底部的一栏）─────────────────────
