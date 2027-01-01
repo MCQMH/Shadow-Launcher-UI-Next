@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2025-2026 影 / Shadow / xiaole1173
-// Shadow Launcher — Windows 系统通知（安装开始 / 出错 / 成功）
+// Shadow Launcher — Windows 后台安装结果通知
 
 #pragma once
 
 #include <QObject>
 #include <QString>
 
-// MCQMH: 接入 Windows 系统通知（三条：开始安装 / 安装Minecraft时出错 / 成功）
+// MCQMH: 接入 Windows 系统通知（后台安装出错 / 成功）
 //
 // 走 Shell_NotifyIcon 的 NIIF_* 气泡，而不是 WinRT Toast：Win10/11 会把托盘气泡
 // 正常转成系统通知进操作中心，卡片头部的应用名取自可执行文件（「Shadow Launcher」），
@@ -30,7 +30,7 @@ public:
     // 当前平台能否真发通知
     Q_INVOKABLE bool available() const;
 
-    // level: "info" / "warning" / "error" → NIIF_INFO / NIIF_WARNING / NIIF_ERROR
+    // 启动器位于前台时静默。level: "info" / "warning" / "error" → NIIF_INFO / NIIF_WARNING / NIIF_ERROR
     Q_INVOKABLE void notify(const QString& title, const QString& message,
                             const QString& level = QStringLiteral("info"));
 

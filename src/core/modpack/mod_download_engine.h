@@ -4,7 +4,7 @@
 // ModDownloadEngine — 模组海量小文件专属下载引擎。
 //
 // 设计目标（与 MC 本体下载物理隔离）：
-//   - 只服务 mrpack / Curse 整合包模组批量下载；MC 本体/库文件走 SingleGetDownloader。
+//   - 服务整合包模组下载与已安装 Mod 批量更新；MC 本体/库文件走 SingleGetDownloader。
 //   - 引擎级共享 QNetworkAccessManager（连接池复用，PCL ThreadClient 语义）；
 //   - 全异步事件驱动（主线程调度，无 QThreadPool 阻塞事件循环 → 杜绝"线程卡死拖队列"）；
 //   - 每源快速失败 → 镜像降级官方 → 全部源单线程兜底一遍（SourcesOnce 式）→ 有限队列轮重试；
@@ -57,6 +57,13 @@ public:
     /// 上层用它做队列进度：(已完成 + partial) / 总数 —— 只报文件个数会让
     /// 少模组整合包每完成一个就跳一大格，且看不出当前文件推进了多少。
     double partialFraction() const;
+    enum class FileState { Waiting, Downloading, Complete, Failed };
+    struct FileStatus {
+        QString path;
+        qint64 received;
+        FileState state;
+    };
+    QList<FileStatus> fileStatuses() const;
 
     // ── 模组专属配置 ──
     void setMaxThreads(int n) { m_maxThreads = qBound(1, n, 64); }
