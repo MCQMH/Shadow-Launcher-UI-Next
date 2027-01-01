@@ -575,7 +575,7 @@ void VersionDownloader::resume()
 
 void VersionDownloader::cancel()
 {
-    if (m_state == Idle || m_state == Done || m_state == Failed) return;
+    if (m_state == Idle || m_state == Done || m_state == Failed || m_state == Cancelled) return;
     const bool engineActive = m_singleDownloader && m_singleDownloader->isRunning();
     const bool verifying = (m_state == Verifying);
     m_state = Cancelled;
@@ -1179,6 +1179,12 @@ VersionDownloader::collectVerifyItems(const QJsonObject& versionJson,
 
 void VersionDownloader::startAsyncVerify(const QVector<VerifyItem>& items)
 {
+    // 收集校验清单时会处理 UI 事件，取消可能发生在线程创建之前。
+    if (m_state == Cancelled) {
+        if (!m_verifyThread) emit downloadFinished(false, tr("下载已取消"));
+        return;
+    }
+
     // 旧校验的排队信号由下面捕获的线程指针过滤；回收连接在启动前建立。
     if (m_verifyThread) {
         if (m_verifyWorkerObj) m_verifyWorkerObj->cancel();
