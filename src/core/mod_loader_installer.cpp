@@ -4,6 +4,7 @@
 
 #include "../utils/hash_utils.h"
 #include "http_client.h"
+#include "single_get_downloader.h"
 #include <memory>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -90,6 +91,7 @@ ModLoaderInstaller::~ModLoaderInstaller() = default;
 void ModLoaderInstaller::cancel() {
     m_cancelled = true;
     m_running = false;
+    if (m_installerLibDownloader) m_installerLibDownloader->cancel();
 
     // Abort in-flight HttpClient downloads FIRST: their completion callbacks
     // capture `this`, so they must run while the object is still alive
@@ -235,8 +237,7 @@ void ModLoaderInstaller::downloadToFile(const QString& url, const QString& saveP
             if (m_cancelled) { settle(false, "Cancelled"); return; }
             settle(ok, error);
         },
-        -1, -1, QString(),
-        m_downloadSkipProbe);   // 2026-08-14：安装器库小文件批量免探测
+        -1, -1, QString());
 
     if (ctx->settled.load()) return;   // 同步失败：回调已经走完，别再挂到活跃表
     if (!ctx->handle) { settle(false, QStringLiteral("无法创建下载任务")); return; }
@@ -368,8 +369,8 @@ void ModLoaderInstaller::forgeContinueInstall()
     m_running = true;
     // 安装器库未完成（与 MC 并行下载中）→ 等待 installerLibsDone 后继续
     if (!m_installerLibsDone) {
-        if (!m_installerLibsRunning) forgeStepLibs(m_cachedJar);   // 兜底启动
         m_pendingInstallAfterLibs = true;
+        if (!m_installerLibsRunning) forgeStepLibs(m_cachedJar);   // 兜底启动
         return;
     }
     forgeStep3_install(m_cachedJar);
@@ -386,8 +387,8 @@ void ModLoaderInstaller::neoForgeContinueInstall()
     m_verifyOnly = false;
     m_running = true;
     if (!m_installerLibsDone) {
-        if (!m_installerLibsRunning) forgeStepLibs(m_cachedJar);   // 兜底启动
         m_pendingInstallAfterLibs = true;
+        if (!m_installerLibsRunning) forgeStepLibs(m_cachedJar);   // 兜底启动
         return;
     }
     forgeStep3_install(m_cachedJar);
@@ -1948,7 +1949,7 @@ int ModLoaderInstaller::downloadVersionLibraries(const QJsonArray& libs) {
 // ═════════════════════════════════════════════════════════════════════════════
 // 下载安装器库（install_profile + version.json 的 libraries）——独立步骤，
 // verify 完成后立即启动，与 MC 下载并行；安装阶段前确保完成。
-// 并发 6 路 + 镜像 fallback + 全局字节速度上报（byteProgress）。
+// 使用统一单 GET 队列，复用已校验的本地与共享缓存，按加载器策略换源。
 // ═════════════════════════════════════════════════════════════════════════════
 void ModLoaderInstaller::forgeStepLibs(const QByteArray& jarData)
 {
@@ -1957,8 +1958,7 @@ void ModLoaderInstaller::forgeStepLibs(const QByteArray& jarData)
 
     emit installerLibsStarted();
 
-    struct LibTask { QStringList urls; QString savePath; };
-    QList<LibTask> tasks;
+    QVector<SingleGetDownloader::Task> tasks;
     // ── 2026-08-15：savePath 去重 ──
     // 库来源合并后可能产生相同 savePath 的重复条目（install_profile 顶层
     // libraries 自身就含重复 name 时 appendUnique 不去重——它只对并入的
@@ -2023,10 +2023,11 @@ void ModLoaderInstaller::forgeStepLibs(const QByteArray& jarData)
                 QString officialUrl;
                 QString name;
                 QString classifier;
+                QJsonObject artifactUrl;
                 if (lv.isObject()) {
                     const QJsonObject lo = lv.toObject();
                     name = lo.value(QStringLiteral("name")).toString();
-                    const QJsonObject artifactUrl = lo.value(QStringLiteral("downloads")).toObject()
+                    artifactUrl = lo.value(QStringLiteral("downloads")).toObject()
                                                         .value(QStringLiteral("artifact")).toObject();
                     if (!artifactUrl.isEmpty()) {
                         const QString urlStr = artifactUrl.value(QStringLiteral("url")).toString();
@@ -2072,162 +2073,102 @@ void ModLoaderInstaller::forgeStepLibs(const QByteArray& jarData)
 
                 const QString libDir = m_gameDir + QStringLiteral("/libraries/") + group + QStringLiteral("/") + artifactName + QStringLiteral("/") + version;
                 const QString classifierSuffix = classifier.isEmpty() ? QString() : (QStringLiteral("-") + classifier);
-                const QString libFile = libDir + QStringLiteral("/") + artifactName + QStringLiteral("-") + version + classifierSuffix + QStringLiteral(".") + ext;
-                if (QFile::exists(libFile)) continue;
+                QString libFile = libDir + QStringLiteral("/") + artifactName + QStringLiteral("-") + version + classifierSuffix + QStringLiteral(".") + ext;
+                // 新版安装器提供确切的 Maven 路径与校验值；旧版按坐标推导路径。
+                const QString artifactPath = QDir::cleanPath(QDir::fromNativeSeparators(
+                    artifactUrl.value(QStringLiteral("path")).toString()));
+                if (!artifactPath.isEmpty() && artifactPath != QStringLiteral(".")
+                    && artifactPath != QStringLiteral("..") && QDir::isRelativePath(artifactPath)
+                    && !artifactPath.startsWith(QStringLiteral("../")))
+                    libFile = m_gameDir + QStringLiteral("/libraries/") + artifactPath;
 
                 QStringList urls;
                 if (!officialUrl.isEmpty()) {
-                    urls << officialUrl;
-                    urls << bmclapiMirror(officialUrl);
+                    const QString mirror = bmclapiMirror(officialUrl);
+                    QStringList officialSources{officialUrl};
+                    const QString host = QUrl(officialUrl).host();
+                    const bool forgeRepository = host == QStringLiteral("maven.minecraftforge.net")
+                        || host == QStringLiteral("files.minecraftforge.net");
+                    const bool neoRepository = host == QStringLiteral("maven.neoforged.net");
+                    const QString relPath = QDir(m_gameDir + QStringLiteral("/libraries")).relativeFilePath(libFile);
+                    // Forge Maven 代理的第三方库在镜像节点失败时可回到 Maven Central。
+                    // 有清单 SHA-1 才增加该源，确保不同仓库返回的是同一构件。
+                    if ((forgeRepository || neoRepository)
+                        && !group.startsWith(QStringLiteral("net/minecraftforge"))
+                        && !group.startsWith(QStringLiteral("net/neoforged"))
+                        && !artifactUrl.value(QStringLiteral("sha1")).toString().isEmpty()) {
+                        const QString central = QStringLiteral("https://repo.maven.apache.org/maven2/") + relPath;
+                        // 镜像优先时，第三方构件优先回退到其中央仓库，避免再等 Forge 代理源超时。
+                        if (m_preferOfficial) officialSources.append(central);
+                        else officialSources.prepend(central);
+                    }
+                    if (forgeRepository)
+                        officialSources.append(QStringLiteral("https://files.minecraftforge.net/maven/") + relPath);
+                    if (m_preferOfficial) urls = officialSources + QStringList{mirror};
+                    else urls = QStringList{mirror} + officialSources;
                 } else {
-                    const QString fileName = artifactName + QStringLiteral("-") + version + classifierSuffix + QStringLiteral(".") + ext;
-                    if (group.startsWith(QLatin1String("net/minecraftforge")))
-                        urls << QStringLiteral("https://files.minecraftforge.net/maven/%1/%2/%3/%4").arg(group, artifactName, version, fileName);
-                    if (group.startsWith(QLatin1String("net/neoforged")))
-                        urls << QStringLiteral("https://maven.neoforged.net/releases/%1/%2/%3/%4").arg(group, artifactName, version, fileName);
-                    urls << QStringLiteral("https://bmclapi2.bangbang93.com/maven/%1/%2/%3/%4").arg(group, artifactName, version, fileName);
+                    urls = mavenCandidates(m_preferOfficial, group, artifactName, version, ext, classifier);
                 }
                 urls.removeDuplicates();
                 if (seenSavePaths.contains(libFile)) continue;   // 2026-08-15 重复 savePath 跳过
                 seenSavePaths.insert(libFile);
-                tasks.append({urls, libFile});
+                tasks.append({QFileInfo(libFile).fileName(), libFile, urls,
+                              artifactUrl.value(QStringLiteral("sha1")).toString().toLatin1(),
+                              artifactUrl.value(QStringLiteral("size")).toInteger()});
             }
         }
     }
 
-    // ── 并发下载（12 路 + 镜像顺序 fallback + 全局字节速度上报）──
-    // 2026-08-14：并发 6→12；安装器库多为小文件，免 Range 探测（省一半往返）
-    constexpr int kConcurrency = 12;
-    m_downloadSkipProbe = true;
-    struct St {
-        int active = 0, next = 0, done = 0;
-        bool failed = false;
-        QString failErr;
-        qint64 doneBytes = 0;
-        QHash<int, qint64> inflightRecv;
-        // ── 2026-08-15：安装器库独立速度状态 ──
-        // emitByteProgress 用 ModLoaderInstaller 全局 500ms 窗口算速度，
-        // 并发小文件（每文件 <1s）下大部分回调 elapsed<500ms → 恒发 0，
-        // UI 显示"安装器库下载中但速度 0"（用户实测）。
-        // 这里用 200ms 独立窗口按累计字节自算，绕过全局窗口。
-        qint64 speedLastBytes = 0;
-        qint64 speedLastMs = 0;
-        qint64 lastSpeed = 0;   // 最近一次算出的速度：窗口间保持，避免轮询抓到 0 闪烁
-        // ── 2026-08-30：每文件整链（官方+镜像）重试 1 轮 ──
-        // 原实现某文件官方+镜像各一次后即标 failed；现在整链再试一轮，
-        // 对齐夸父「最终兜底重试一轮」语义，减少网络抖动导致的整体失败。
-        QHash<int, int> chainRounds;   // task index → 已重试轮数（上限 1）
-    };
-    auto st = std::make_shared<St>();
-    auto finishLibs = [this, st]() {
-        m_installerLibsRunning = false;
-        m_installerLibsDone = true;
-        m_downloadSkipProbe = false;   // 2026-08-14：安装器库结束恢复免探测关闭
-        if (st->failed) {
-            // ── 2026-08-15：失败显式上报，不再"失败也标绿" ──
-            // 原实现 st->failed 时只打日志仍发 installerLibsDone → version_backend
-            // 无条件把安装器库步骤标 completed（日志实测 srgutils 下载失败却
-            // idx=5 completed 100%）。失败应走失败信号，由后端标 failed。
-            qCWarning(logLoader) << st->failErr;
-            emit installerLibsFailed(st->failErr);
-        }
-        emit installerLibsDone();
-        if (m_pendingInstallAfterLibs && !m_cancelled) {
-            m_pendingInstallAfterLibs = false;
-            if (!m_cachedJar.isEmpty()) forgeStep3_install(m_cachedJar);
-        }
-    };
-    if (tasks.isEmpty()) { finishLibs(); return; }
-    emit installerLibsFileProgress(0, tasks.size());   // 初始：剩余全部文件
+    // 统一下载器提供多个连接池、文件级重试、校验、原子写入和本地缓存预检。
+    auto* downloader = new SingleGetDownloader(this);
+    m_installerLibDownloader = downloader;
+    downloader->setMaxConcurrent(24);
+    downloader->setSourceRounds(2);   // 保留安装器库原有的整链补下预算
+    downloader->setMinecraftDir(m_gameDir);
+    downloader->setFallbackCacheDir(m_libraryFallbackDir);
+    downloader->setContentCacheDir(m_libraryContentCacheDir);
 
-    auto pump = std::make_shared<std::function<void()>>();
-    *pump = [this, st, tasks, pump, finishLibs]() {
-        if (m_cancelled) { finishLibs(); return; }
-        while (st->active < kConcurrency && st->next < tasks.size() && !st->failed) {
-            const int idx = st->next++;
-            st->active++;
-            const QStringList urls = tasks[idx].urls;
-            const QString savePath = tasks[idx].savePath;
-            QDir().mkpath(QFileInfo(savePath).absolutePath());
-            auto tryMirror = std::make_shared<std::function<void(int)>>();
-            *tryMirror = [this, idx, urls, savePath, st, pump, tryMirror, tasks](int ui) {
-                if (m_cancelled) { st->active--; (*pump)(); return; }
-                if (ui >= urls.size()) {
-                    // 整链重试 1 轮（官方+镜像各再试一次）后仍失败才标失败
-                    if (st->chainRounds[idx] < 1) {
-                        st->chainRounds[idx]++;
-                        qCWarning(logLoader) << QStringLiteral("[安装] 安装器库所有源均失败，整链重试第 %1 轮: %2")
-                            .arg(st->chainRounds[idx]).arg(savePath);
-                        (*tryMirror)(0);
-                        return;
-                    }
-                    st->active--;
-                    st->failed = true;
-                    st->failErr = QStringLiteral("[安装] 安装器库下载失败（所有源均失败）: %1").arg(savePath);
-                    (*pump)();
-                    return;
-                }
-                qCInfo(logLoader) << QStringLiteral("[安装] 下载安装器库: %1").arg(urls[ui]);
-                downloadToFile(urls[ui], savePath,
-                    [this, idx, savePath, st, pump, tryMirror, ui, tasks](bool ok, const QString& err) {
-                        if (ok) {
-                            st->doneBytes += QFileInfo(savePath).size();
-                            st->inflightRecv.remove(idx);
-                            st->done++;
-                            st->active--;
-                            emit installerLibsFileProgress(st->done, tasks.size());
-                            (*pump)();
-                        } else {
-                            st->inflightRecv.remove(idx);
-                            qCWarning(logLoader) << QStringLiteral("[安装] 安装器库失败 %1: %2").arg(savePath, err);
-                            (*tryMirror)(ui + 1);
-                        }
-                    },
-                    false,
-                    [this, idx, savePath, st](qint64 recv, qint64 /*total*/) {
-                        if (m_cancelled) return;
-                        st->inflightRecv[idx] = recv;
-                        qint64 totalRecv = st->doneBytes;
-                        for (auto it = st->inflightRecv.begin(); it != st->inflightRecv.end(); ++it)
-                            totalRecv += it.value();
-                        // ── 2026-08-15：独立 200ms 滑动窗口算速度 ──
-                        // ⚠ 之前版本每次回调都更新 speedLastMs → 驿道对小文件
-                        // 进度回调极频繁（每几十 ms 一次），dt 永远被重置 <200ms
-                        // → speed 恒 0，仅在某个回调恰好间隔 ≥200ms 时闪现一次
-                        // （用户实测"接近完成时一闪而过 1.1MB/s"）。
-                        // 正确算法：只在算出速度时才推进窗口锚点（累计窗口），
-                        // 回调再频繁也能每 200ms 输出一次真实速度。
-                        // 窗口间保持 lastSpeed 发射（不发 0）——QML 每 200ms 轮询
-                        // cardData()，若窗口间发 0，轮询会一半概率抓到 0 闪烁。
-                        qint64 nowMs = QDateTime::currentMSecsSinceEpoch();
-                        qint64 speed = 0;
-                        if (st->speedLastMs > 0) {
-                            qint64 dt = nowMs - st->speedLastMs;
-                            qint64 delta = totalRecv - st->speedLastBytes;
-                            if (dt >= 200) {
-                                speed = (delta > 0) ? delta * 1000 / dt : 0;
-                                st->lastSpeed = speed;
-                                // 仅算出速度时推进锚点（累计窗口）
-                                st->speedLastBytes = totalRecv;
-                                st->speedLastMs = nowMs;
-                            }
-                            // dt<200：不更新锚点，累计到下一个 200ms 窗口
-                        } else {
-                            st->speedLastBytes = totalRecv;
-                            st->speedLastMs = nowMs;
-                        }
-                        emit byteProgress(QFileInfo(savePath).fileName(), totalRecv, totalRecv, st->lastSpeed);
-                        // 注意：字节级进度只走 byteProgress（version_backend 钳制 100%）。
-                        // 不在此发 installerLibsFileProgress——该信号是文件级（done/total），
-                        // 字节级与文件级两个口径交叉更新会导致 UI 出现
-                        // "100% 但剩余 62 个文件" 的矛盾显示（2026-08-14 修复）。
-                    });
-            };
-            (*tryMirror)(0);
-        }
-        if (st->active == 0) finishLibs();
-    };
-    (*pump)();
+    QElapsedTimer timer;
+    timer.start();
+    connect(downloader, &SingleGetDownloader::progressChanged, this,
+        [this, downloader, lastDone = -1](int done, int total, qint64 received, qint64 expected) mutable {
+            if (m_cancelled) return;
+            if (lastDone != done) {
+                lastDone = done;
+                emit installerLibsFileProgress(done, total);
+            }
+            emit byteProgress(QString(), received, expected, downloader->currentSpeedBps());
+        });
+    auto failedNames = std::make_shared<QStringList>();
+    connect(downloader, &SingleGetDownloader::fileFinished, this,
+        [failedNames](const QString& path, bool success) {
+            if (!success) failedNames->append(QFileInfo(path).fileName());
+        });
+    connect(downloader, &SingleGetDownloader::allFinished, this,
+        [this, downloader, timer, failedNames](bool success, int failedCount, const QStringList&) {
+            m_installerLibsRunning = false;
+            downloader->deleteLater();
+            if (m_cancelled) {
+                m_pendingInstallAfterLibs = false;
+                return;
+            }
+            m_installerLibsDone = true;
+            qCInfo(logLoader) << QStringLiteral("[安装] 安装器库结束 成功=%1/%2 失败=%3 网络=%4B 缓存=%5B 耗时=%6ms")
+                .arg(downloader->completedFiles()).arg(downloader->totalFiles()).arg(failedCount)
+                .arg(downloader->networkBytes()).arg(downloader->cachedBytes()).arg(timer.elapsed());
+            if (!success) {
+                const QString error = QStringLiteral("[安装] 安装器库下载失败（所有源均失败）: %1")
+                    .arg(failedNames->join(QStringLiteral(", ")));
+                qCWarning(logLoader).noquote() << error;
+                emit installerLibsFailed(error);
+            }
+            emit installerLibsDone();
+            if (m_pendingInstallAfterLibs) {
+                m_pendingInstallAfterLibs = false;
+                if (!m_cachedJar.isEmpty()) forgeStep3_install(m_cachedJar);
+            }
+        });
+    downloader->start(tasks);
 }
 
 /// 后台线程：client_mappings 下载 + maven jars 解压（forgeStep3 的重活部分）

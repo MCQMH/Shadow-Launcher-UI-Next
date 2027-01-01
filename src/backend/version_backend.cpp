@@ -6897,6 +6897,8 @@ ModLoaderInstaller* VersionBackend::createLoaderInstaller(const QString& install
     m_mlInstallers[installId] = ml;
 
     ml->setGameDir(m_gameDir);
+    ml->setLibraryCacheDirs({}, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                                + QStringLiteral("/shadow/cache/mc/SHA-1"));
     // 2026-08-15：加载器安装器库/依赖库下载默认镜像优先（不跟随全局 fileSource）
     // 加载器安装器/依赖库 = LoaderArtifact 类：routeFor 对该类固定镜像优先、忽略全局
     // fileSource（MC 文件与加载器 Maven 是两个宿主集合，见 source_policy.h）。
@@ -7951,6 +7953,13 @@ void VersionBackend::failResourceCard(const QString& cardId, const QString& erro
         if (row >= 0)
             m_installCardsModel->updateRow(row, resourceCardToInstallCard(cardId));
     }
+    // 独立文件任务即使在进度页未打开时也要收尾，避免日后切页出现历史失败卡。
+    if (cardId.startsWith(QStringLiteral("mod:"))) {
+        QTimer::singleShot(3500, this, [this, cardId]() {
+            if (m_extraCards.value(cardId).value(QStringLiteral("failed")).toBool())
+                removeResourceCard(cardId);
+        });
+    }
 }
 
 
@@ -7972,6 +7981,14 @@ void VersionBackend::completeResourceCard(const QString& cardId) {
         int row = m_installCardsModel->findRowByIid(cardId);
         if (row >= 0)
             m_installCardsModel->updateRow(row, resourceCardToInstallCard(cardId));
+    }
+    if (cardId.startsWith(QStringLiteral("mod:"))) {
+        QTimer::singleShot(3000, this, [this, cardId]() {
+            const auto card = m_extraCards.value(cardId);
+            if (!card.isEmpty() && !card.value(QStringLiteral("failed")).toBool()
+                && !card.value(QStringLiteral("canCancel"), true).toBool())
+                removeResourceCard(cardId);
+        });
     }
 }
 
@@ -9769,6 +9786,8 @@ MergedInstallContext* VersionBackend::createMergedContext(const QString& install
     // Create ModLoaderInstaller (redirected to temp dir)
     ctx->installer = new ModLoaderInstaller(this);
     ctx->installer->setGameDir(ctx->tempDir);
+    ctx->installer->setLibraryCacheDirs(m_gameDir, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                                            + QStringLiteral("/shadow/cache/mc/SHA-1"));
     // 2026-08-15：加载器安装器库/依赖库下载默认镜像优先（不跟随全局 fileSource）
     ctx->installer->setPreferOfficial(SourcePolicy::routeFor(
         SourcePolicy::RequestClass::LoaderArtifact,
@@ -10279,7 +10298,7 @@ void VersionBackend::destroyMergedContext(const QString& installId)
     // （解压/复制/java 安装器）时不能删目录，否则访问冲突崩溃（0xc0000005）
     const bool workerBusy = ctx->installer
         && (ctx->installer->installWorkerBusy() || ctx->installer->bootstrapperRunning()
-            || ctx->installer->syncInstallRunning());
+            || ctx->installer->syncInstallRunning() || ctx->installer->installerLibsCleanupPending());
     if (!ctx->tempDir.isEmpty() && lastUser && !workerBusy) {
         // ── 2026-11-14：删除搬到后台线程 ──
         // 原实现在主线程 d.removeRecursively() 删整个合并临时目录
@@ -10302,7 +10321,7 @@ void VersionBackend::destroyMergedContext(const QString& installId)
                 qCWarning(logVersion) << QStringLiteral("[追踪] 后台清理未完成，留待孤儿清扫: %1").arg(dir);
             }
         });
-    } else if (workerBusy) {
+    } else if (!ctx->tempDir.isEmpty() && lastUser && workerBusy) {
         // ── 取消后临时目录必须清干净（2026-11-05 实测：取消一次留下 673MB / 4048 文件）──
         // 旧实现只是"跳过"，把清理甩给下次启动的 TempTracker::cleanupOrphans()。
         // 用户取消后看到的是"磁盘上还压着半个游戏"，这就是没清干净。

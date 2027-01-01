@@ -978,26 +978,27 @@ ShadowBackend::ShadowBackend(QObject* parent)
                         success = error.isEmpty();
                     }
                 }
+                bool transferredToImporter = false;
+                if (pack && success) {
+                    qCInfo(logApp) << QStringLiteral("[整合包] 下载完成，自动导入: %1").arg(pack->zipPath);
+                    // 导入器接受任务后，它的原生任务卡负责后续解析、选择和安装。
+                    importer->startImportInteractive(filePath, pack->versionName, pack->iconUrl);
+                    transferredToImporter = importer->isBusy();
+                }
                 if (m_modDownloadCards.contains(dlId)) {
-                    const QString cardId = m_modDownloadCards[dlId];
+                    const QString cardId = m_modDownloadCards.take(dlId);
                     if (m_version) {
-                        if (success) {
-                            // 下载完成：卡片定格绿色完成态（不立即移除，QML 端保留展示）
+                        if (transferredToImporter) {
+                            m_version->removeResourceCard(cardId);
+                        } else if (success) {
+                            // 独立文件下载保留完成态，自动导入则立即交接到安装卡。
                             m_version->completeResourceCard(cardId);
                         } else {
-                            // 下载器回调 ok=false（如 SHA1 校验失败分支已走 Failed 信号，此处兜底）
                             m_version->failResourceCard(cardId, error.isEmpty() ? tr("下载失败") : error);
                         }
                     }
-                    m_modDownloadCards.remove(dlId);
                 }
                 if (pack) {
-                    // 先转交导入器，再释放下载占位，确保整个安装流程只有一个任务。
-                    if (success) {
-                        qCInfo(logApp) << QStringLiteral("[整合包] 下载完成，自动导入: %1").arg(pack->zipPath);
-                        // 保留确认时指定的版本名，导入器负责最终重名处理及图标传递。
-                        importer->startImportInteractive(filePath, pack->versionName, pack->iconUrl);
-                    }
                     m_packDownload.reset();
                     emit modpackBusyChanged();
                 }

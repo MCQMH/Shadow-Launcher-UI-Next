@@ -53,6 +53,8 @@ public:
     /// 测试/诊断可调：无数据超时与单次尝试绝对墙钟（生产默认 10s / 20s 小文件、45s 大文件）
     void setRequestTimeoutMs(int ms) { m_requestTimeoutMs = qMax(100, ms); }
     void setAttemptWallMs(int ms) { m_attemptWallOverrideMs = qMax(200, ms); }
+    /// 加载器等少量关键文件可在所有候选源失败后再走一轮；MC 默认仍只有一轮。
+    void setSourceRounds(int rounds) { m_sourceRounds = qMax(1, rounds); }
 
     void start(const QVector<Task>& tasks);
     void pause();
@@ -85,6 +87,7 @@ private:
         Task task;
         int mirrorIndex = 0;
         int attempt = 0;
+        int sourceRound = 1;
         int order = 0;             // 调度顺序（小到大），由分层排队决定，不按到达时间乱序
         qint64 countedBytes = 0;   // bytes currently included in m_downloadedBytes for this item
         QByteArray resumeData;     // 已收前缀：断连续传（Range: bytes=N-）用，不重复下已收字节
@@ -136,6 +139,7 @@ private:
     double m_speedLimitBps = 0;
     int m_requestTimeoutMs = 10000;
     int m_attemptWallOverrideMs = 0;
+    int m_sourceRounds = 1;
     QString m_minecraftDir;
     QString m_fallbackCacheDir;
     QString m_contentCacheDir;

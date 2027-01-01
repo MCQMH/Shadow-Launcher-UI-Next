@@ -456,8 +456,7 @@ Item {
     readonly property var b: (typeof backend !== "undefined") ? backend : null
 
     // ── 模组/资源「文件下载」追踪 ──
-    // 后端对 downloadModFile 只发信号（started/progress/finished/failed/cancelled），没有 model；
-    // 详情页要就地显示进度、下载进度页也要能看到，所以统一在壳里收成一份表。
+    // 详情页在这里按下载 ID 收集文件状态信号；下载进度页统一使用 installCardsModel。
     property var fileDl: []
     // 已提示过的下载 id（后端 finished/failed 可能都发，避免重复 toast）
     property var _toasted: ({})
@@ -1342,7 +1341,6 @@ Item {
             id: progressPage
             anchors.fill: parent
             toast: toastHost
-            fileDl: root.fileDl
         }
         }
     }
