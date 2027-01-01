@@ -13,9 +13,6 @@
 #include <QtConcurrent>
 #include <QDateTime>
 #include <QUuid>
-#include <QSet>
-#include <QThreadPool>
-#include <QPointer>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -26,7 +23,6 @@
 #include "modpack_downloader.h"
 #include "zip_archive.h"
 #include "../http_client.h"
-#include "../cleanup_guard.h"
 #include "../../backend/version_backend.h"
 #include "../version_isolation.h"
 #include "../version_manager.h"
@@ -1497,77 +1493,42 @@ void ModpackInstallTask::rollback()
     }
     if (restored > 0)
         emit logLine(tr("→ 已恢复被覆盖的旧文件 %1 个").arg(restored));
-    // MCQMH: 解压出来的模组/资源可能有几千个文件，逐文件删除 + 递归删版本目录
-    // 都在主线程会让点「取消」后的窗口无响应。恢复被覆盖文件数量通常很少，保留同步；
-    // 其余删除全部丢到线程池，数据按值快照，任务重置后也不会串用。
-    const QSet<QString> createdFiles = m_createdFiles;
-    const QString resourceDir = m_resourceDir;
-    const QString gameDir = m_gameDir;
-    const QString versionDir = m_versionDir;
-    const bool versionDirCreated = m_versionDirCreated;
-
-    // 版本目录：存档守卫与改名在 UI 线程完成（改名是元数据操作，很快），
-    // 先释放原路径，避免取消后立刻重装同版本时新旧文件并发写同一目录；
-    // 后台只负责删改名后的 trash（或改名失败时的原目录）。
-    bool versionKeptForSaves = false;
-    QString versionDeletePath;
-    if (versionDirCreated && !versionDir.isEmpty() && QDir(versionDir).exists()) {
-        const QString saves = versionDir + QStringLiteral("/game/saves");
-        const QString saves2 = versionDir + QStringLiteral("/saves");
-        if (QDir(saves).exists() || QDir(saves2).exists()) {
-            versionKeptForSaves = true;
-        } else {
-            versionDeletePath = ShadowLauncher::CleanupGuard::detachDirForDelete(versionDir);
+    // 2. 删除本任务创建的文件（含已下载模组/解压资源/临时 Jar）
+    int removedFiles = 0;
+    for (const QString& f : m_createdFiles) {
+        if (QFile::remove(f)) ++removedFiles;
+    }
+    emit logLine(tr("→ 已删除任务创建文件 %1 个（模组/解压资源/临时 Jar）").arg(removedFiles));
+    // 3. 清理创建文件产生的空目录（从叶子向上，rmdir 只删空目录，安全）
+    for (const QString& f : m_createdFiles) {
+        QDir dir = QFileInfo(f).absoluteDir();
+        while (dir.absolutePath().startsWith(m_resourceDir)
+               && dir.absolutePath() != m_resourceDir
+               && dir.absolutePath() != m_gameDir) {
+            if (!dir.rmdir(dir.absolutePath())) break;
+            dir.cdUp();
         }
     }
-    const QString backupDeletePath = ShadowLauncher::CleanupGuard::detachDirForDelete(m_backupDir);
-    const QString backupDir = m_backupDir;
-    // 与旧实现一致：登记立即清空，后台删除失败也不影响后续任务（残留由下次启动兜底）
-    m_backupDir.clear();
-
-    QPointer<ModpackInstallTask> guard(this);
-
-    QThreadPool::globalInstance()->start([guard, createdFiles, resourceDir, gameDir,
-                                          versionDir, versionKeptForSaves, versionDeletePath,
-                                          backupDeletePath, backupDir]() {
-        if (!guard) return;
-        // 2. 删除本任务创建的文件（含已下载模组/解压资源/临时 Jar）
-        int removedFiles = 0;
-        for (const QString& f : createdFiles) {
-            if (QFile::remove(f)) ++removedFiles;
+    // 4. 版本目录整体删除（仅本任务创建且无玩家存档时）
+    if (m_versionDirCreated && !m_versionDir.isEmpty() && QDir(m_versionDir).exists()) {
+        const QString saves = m_versionDir + QStringLiteral("/game/saves");
+        const QString saves2 = m_versionDir + QStringLiteral("/saves");
+        const bool hasSaves = QDir(saves).exists() || QDir(saves2).exists();
+        if (hasSaves) {
+            emit logLine(tr("检测到玩家存档，保留版本目录: %1").arg(m_versionDir));
+        } else {
+            QDir(m_versionDir).removeRecursively();
+            emit logLine(tr("→ 已删除版本目录: %1").arg(m_versionDir));
         }
-        emit guard->logLine(tr("→ 已删除任务创建文件 %1 个（模组/解压资源/临时 Jar）").arg(removedFiles));
-        if (!guard) return;
-
-        // 3. 清理创建文件产生的空目录（从叶子向上，rmdir 只删空目录，安全）
-        for (const QString& f : createdFiles) {
-            QDir dir = QFileInfo(f).absoluteDir();
-            while (dir.absolutePath().startsWith(resourceDir)
-                   && dir.absolutePath() != resourceDir
-                   && dir.absolutePath() != gameDir) {
-                if (!dir.rmdir(dir.absolutePath())) break;
-                dir.cdUp();
-            }
-        }
-
-        // 4. 版本目录整体删除（仅本任务创建且无玩家存档时；已在 UI 线程改名）
-        if (versionKeptForSaves) {
-            emit guard->logLine(tr("检测到玩家存档，保留版本目录: %1").arg(versionDir));
-        } else if (!versionDeletePath.isEmpty()) {
-            ShadowLauncher::CleanupGuard::deleteDirRecursiveBlocking(versionDeletePath);
-            emit guard->logLine(tr("→ 已删除版本目录: %1").arg(versionDir));
-        }
-
-        // 5. 备份目录（已在 UI 线程改名）
-        if (!backupDeletePath.isEmpty()) {
-            ShadowLauncher::CleanupGuard::deleteDirRecursiveBlocking(backupDeletePath);
-            emit guard->logLine(tr("→ 已删除覆盖备份目录: %1").arg(backupDir));
-        }
-
-        if (!guard) return;
-        emit guard->logLine(tr("✅ 临时文件清理完成，本次任务无残留、无挂起后台任务"));
-        emit guard->modItemsChanged();
-    });
+    }
+    // 5. 备份目录
+    if (!m_backupDir.isEmpty()) {
+        QDir(m_backupDir).removeRecursively();
+        emit logLine(tr("→ 已删除覆盖备份目录: %1").arg(m_backupDir));
+        m_backupDir.clear();
+    }
+    emit logLine(tr("✅ 临时文件清理完成，本次任务无残留、无挂起后台任务"));
+    emit modItemsChanged();
 }
 
 // ── 工具 ──
