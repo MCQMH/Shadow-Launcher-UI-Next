@@ -873,6 +873,7 @@ if(SHADOW_BUILD_MODPACK_SELFTEST)
     add_executable(Forge147Test
         tests/test_forge147.cpp
         src/core/mod_loader_installer.cpp
+        src/core/single_get_downloader.cpp
         src/core/http_client.cpp
         src/utils/logger.cpp
     )

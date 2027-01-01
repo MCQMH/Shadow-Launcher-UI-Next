@@ -301,8 +301,10 @@ void SingleGetDownloader::enqueuePrecheck(const std::shared_ptr<Item>& item, qui
     const QString minecraftDir = m_minecraftDir;
     const QString fallbackDir = m_fallbackCacheDir;
     const QString contentCacheDir = m_contentCacheDir;
+    auto abortToken = m_abortToken;
     auto* runnable = new SingleGetFunctionRunnable([self, item, task, minecraftDir, fallbackDir,
-                                                     contentCacheDir, runId]() {
+                                                     contentCacheDir, runId, abortToken]() {
+        if (abortToken->loadRelaxed() != 0) return;
         const QString expectedSha1 = normalizedSha1(task.sha1);
         bool hit = false;
         qint64 actualSize = 0;
@@ -319,10 +321,12 @@ void SingleGetDownloader::enqueuePrecheck(const std::shared_ptr<Item>& item, qui
                 ContentCache::store(contentCacheDir, expectedSha1, task.savePath);
         }
 
+        if (abortToken->loadRelaxed() != 0) return;
         if (!hit && !fallbackDir.isEmpty() && !minecraftDir.isEmpty()
             && task.savePath.startsWith(minecraftDir)) {
             const QString fbPath = fallbackDir + task.savePath.mid(minecraftDir.length());
             if (check(fbPath)) {
+                if (abortToken->loadRelaxed() != 0) return;
                 QDir().mkpath(QFileInfo(task.savePath).absolutePath());
                 if (QFileInfo::exists(task.savePath)) QFile::remove(task.savePath);
                 if (QFile::copy(fbPath, task.savePath)) {
@@ -333,6 +337,7 @@ void SingleGetDownloader::enqueuePrecheck(const std::shared_ptr<Item>& item, qui
             }
         }
 
+        if (abortToken->loadRelaxed() != 0) return;
         if (!hit && !contentCacheDir.isEmpty() && !expectedSha1.isEmpty()) {
             if (ContentCache::restoreTo(contentCacheDir, expectedSha1, task.size, task.savePath)) {
                 hit = true;
@@ -713,8 +718,14 @@ void SingleGetDownloader::retryOrFail(Flight* f, const QString& why, bool nextCa
         }
     }
     if (item->mirrorIndex >= item->task.sources.size()) {
-        finishItemFailed(item, why);
-        return;
+        if (item->sourceRound >= m_sourceRounds) {
+            finishItemFailed(item, why);
+            return;
+        }
+        ++item->sourceRound;
+        item->mirrorIndex = 0;
+        item->attempt = 0;
+        qCInfo(logSingleGet) << "retry source round" << item->task.name << item->sourceRound;
     }
     qCInfo(logSingleGet) << "retry" << item->task.name << why
                          << "from src" << srcIndex << "attempt" << attempt
