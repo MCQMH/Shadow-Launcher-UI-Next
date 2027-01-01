@@ -531,6 +531,7 @@ public:
     Q_INVOKABLE void refreshVersionList();
     Q_INVOKABLE void refreshInstalled();
     Q_INVOKABLE void refreshVersionDetails();
+    Q_INVOKABLE void requestModInstallTargets(int requestId, const QString& mcVersion, const QString& loader);
     Q_INVOKABLE void installVersion(const QString& versionId);
     Q_INVOKABLE void cancelVersionInstall(const QString& versionId);
     Q_INVOKABLE void dismissCard(const QString& installId);
@@ -827,6 +828,7 @@ signals:
     // 手动刷新版本列表的结果（QML 收尾提示用）：ok=是否成功，message=失败原因，count=版本数
     void versionRefreshFinished(bool ok, const QString& message, int count);
     void versionDetailsReady();
+    void modInstallTargetsReady(int requestId, const QVariantList& targets);
     void scanningChanged();
     void installedVersionsChanged();
     // 异步列表加载完成（worker 线程扫描后回主线程发信号）

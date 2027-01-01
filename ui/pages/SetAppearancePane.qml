@@ -17,8 +17,6 @@ Item {
     property bool busy: false
 
     readonly property var b: (typeof backend !== "undefined") ? backend : null
-    // MCQMH: SettingsBackend（启动期开关写这里，落 QSettings）
-    readonly property var s: (pane.b ? pane.b.settings() : null)
     readonly property string scheme: (pane.b && pane.b.colorScheme) ? pane.b.colorScheme : "dark"
 
     // ── 全局动画速度（速度倍率，1.0 = 原速，越大越快）──
@@ -98,7 +96,8 @@ Item {
     readonly property real stageAspect: {
         const w = pane.win ? pane.win.width : 1100
         const h = pane.win ? pane.win.height : 720
-        const sw = Theme.sideW      // 侧栏只有完整模式，示意图别给用户看一个不存在的形态
+        const sw = (pane.b && pane.b.settings() && pane.b.settings().sideFolded)
+                 ? Theme.sideWNarrow : Theme.sideW
         return Math.max(0.6, Math.min(3.0, (w - sw) / Math.max(1, h)))
     }
     readonly property real previewMaxH: 340   // 太高会把缩放条挤出可视区，用户得边滚边调
@@ -383,28 +382,6 @@ Item {
                                 if (pane.toast) pane.toast.show(qsTr("动画速度已恢复默认"), 1600)
                             }
                         }
-                    }
-                }
-            }
-
-            // ── 侧栏 ──────────────────────────────────────────
-            // MCQMH: 侧栏收缩。开关和「点侧栏顶部品牌图标」写同一个值（general/sideFolded），
-            // 开着是 64 的图标轨道，关掉展回 208 的完整侧栏。
-            SetGroup {
-                width: parent.width
-                title: qsTr("侧栏")
-                opacity: pane.solo ? 0 : 1
-                Behavior on opacity { NumberAnimation { duration: Theme.durBase; easing.type: Theme.easeStandard } }
-                enabled: !pane.solo
-
-                SetRow {
-                    width: parent.width
-                    divider: false
-                    label: qsTr("收缩侧栏")
-                    desc: qsTr("若开启，侧栏收成图标轨道，只保留图标。也可以直接点侧栏顶部的图标切换。")
-                    SSwitch {
-                        checked: pane.s ? pane.s.sideFolded : false
-                        onToggled: (c) => { if (pane.s) pane.s.sideFolded = c }
                     }
                 }
             }
@@ -820,28 +797,7 @@ Item {
                 text: qsTr("支持 PNG / JPG / WEBP / BMP。图片会被复制到启动器数据目录，删除或移动原文件不会影响显示。")
             }
 
-            // ── 启动（个性化最底部的一栏）─────────────────────
-            // MCQMH: 准备就绪时才显示。启动期开关，只作用于下一次启动：
-            // 打开后不弹 SHADOW 封面窗，任务栏图标一启动就在、下面走不定态进度，
-            // 等界面加载完成（首帧）才把窗口显示出来。
-            SetGroup {
-                width: parent.width
-                title: qsTr("启动")
-                opacity: pane.solo ? 0 : 1
-                Behavior on opacity { NumberAnimation { duration: Theme.durBase; easing.type: Theme.easeStandard } }
-                enabled: !pane.solo
 
-                SetRow {
-                    width: parent.width
-                    divider: false
-                    label: qsTr("准备就绪时才显示")
-                    desc: qsTr("若开启，启动器启动不会显示 Logo。重启启动器后生效。")
-                    SSwitch {
-                        checked: pane.s ? pane.s.showWhenReady : false
-                        onToggled: (c) => { if (pane.s) pane.s.showWhenReady = c }
-                    }
-                }
-            }
         }
     }
 }

@@ -303,7 +303,7 @@ set_source_files_properties(ui/pages/SetGeneralPane.qml PROPERTIES QT_RESOURCE_A
 set_source_files_properties(ui/pages/SetJavaPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetJavaPane.qml)
 set_source_files_properties(ui/pages/SetLaunchPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetLaunchPane.qml)
 set_source_files_properties(ui/pages/SetDownloadPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetDownloadPane.qml)
-set_source_files_properties(ui/pages/SetAdvancedPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetAdvancedPane.qml)
+set_source_files_properties(ui/pages/ExperimentalPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/ExperimentalPage.qml)
 set_source_files_properties(ui/pages/SetAppearancePane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetAppearancePane.qml)
 set_source_files_properties(ui/pages/SetAboutPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetAboutPane.qml)
 
@@ -382,7 +382,7 @@ qt_add_qml_module(ShadowLauncher
         ui/pages/SetJavaPane.qml
         ui/pages/SetLaunchPane.qml
         ui/pages/SetDownloadPane.qml
-        ui/pages/SetAdvancedPane.qml
+        ui/pages/ExperimentalPage.qml
         ui/pages/SetAppearancePane.qml
         ui/pages/SetAboutPane.qml
 )

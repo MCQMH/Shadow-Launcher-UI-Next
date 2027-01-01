@@ -190,6 +190,10 @@ void SettingsBackend::loadSettings()
     m_showWhenReady = s.value(QStringLiteral("general/showWhenReady"), false).toBool();
     // MCQMH: 侧栏收缩
     m_sideFolded = s.value(QStringLiteral("general/sideFolded"), false).toBool();
+    m_windowResizeEnabled = s.value(QStringLiteral("general/windowResizeEnabled"), false).toBool();
+    m_modInstanceMatchingEnabled = s.value(QStringLiteral("general/modInstanceMatchingEnabled"), true).toBool();
+    m_savedWindowWidth = s.value(QStringLiteral("general/windowWidth"), 0).toInt();
+    m_savedWindowHeight = s.value(QStringLiteral("general/windowHeight"), 0).toInt();
     // 0=简体 1=繁体(港澳) 2=繁体(台湾) 3=English；这四项都有词条。
     // 越界值一律夹进 0..3（负数→0、超大→3），否则 UI 下拉与后端语义会错位。
     // 注：main_release.cpp:514 读同一个键时也夹 0..3，两处必须一致。
@@ -386,6 +390,8 @@ void SettingsBackend::saveSettings()
     s.setValue(QStringLiteral("general/showWhenReady"), m_showWhenReady);
     // MCQMH: 侧栏收缩
     s.setValue(QStringLiteral("general/sideFolded"), m_sideFolded);
+    s.setValue(QStringLiteral("general/windowResizeEnabled"), m_windowResizeEnabled);
+    s.setValue(QStringLiteral("general/modInstanceMatchingEnabled"), m_modInstanceMatchingEnabled);
     s.setValue(QStringLiteral("general/languageIndex"), m_languageIndex);
     s.setValue(QStringLiteral("general/lastVersion"), m_lastLaunchedVersion);
     s.setValue(QStringLiteral("general/lastSelectedVersion"), m_lastSelectedVersion);
@@ -1681,6 +1687,18 @@ void SettingsBackend::setAutoJoinServer(const QString& v)
     m_autoJoinServer = t;
     saveSettings();
     emit launchDetailChanged();
+}
+
+void SettingsBackend::setSavedWindowSize(int width, int height)
+{
+    if (width <= 0 || height <= 0) width = height = 0;
+    if (m_savedWindowWidth == width && m_savedWindowHeight == height) return;
+    m_savedWindowWidth = width;
+    m_savedWindowHeight = height;
+    QSettings settings;
+    settings.setValue(QStringLiteral("general/windowWidth"), width);
+    settings.setValue(QStringLiteral("general/windowHeight"), height);
+    emit savedWindowSizeChanged();
 }
 
 void SettingsBackend::setEmbeddedLoginEnabled(bool v)

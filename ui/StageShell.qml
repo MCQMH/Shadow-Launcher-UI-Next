@@ -143,6 +143,7 @@ Item {
         root.resDetailOpen = false
         root.settingsOpen = false
         root.prefsOpen = false
+        root.experimentalOpen = false
         root.progressOpen = true
         root.downloadOpen = false
         root.multiplayerOpen = false
@@ -373,7 +374,7 @@ Item {
         // 崩溃提示是模态阻塞：只能点「好的」关闭，Esc 一律吞掉，也不关闭下层页面。
         if (crashDialog.opened || crashDialog.closing) return true
         if (root.settingsOpen)  { root.settingsOpen  = false; return true }
-        if (root.prefsOpen)     { root.prefsOpen     = false; return true }
+        if (root.prefsOpen)     { root.closePreferences(); return true }
         if (root.versionsOpen)  { root.versionsOpen  = false; return true }
         if (root.resDetailOpen) { root.resDetailOpen = false; return true }
         if (root.accountOpen)   { root.accountOpen   = false; return true }
@@ -397,6 +398,15 @@ Item {
     // 进设置前侧栏选中的是哪一项：退出时要还原回去，
     // 否则侧栏一直停在高亮的「设置」上（影报：从设置页出来，左侧仍显示设置页）。
     property string prefsPrevKey: "launch"
+    function closePreferences() {
+        root.prefsOpen = false
+        var back = root.prefsPrevKey
+        sideBar.currentKey = back
+        root.multiplayerOpen = back === "multiplayer"
+        root.downloadOpen = back === "download"
+        root.progressOpen = back === "progress"
+        root.experimentalOpen = back === "experimental"
+    }
     property string settingsVersionId: ""
     property bool accountOpen: false
     // 全局拖入：识别到 authlib-injector 链接时暂存，账号页据此自动填地址。
@@ -406,6 +416,7 @@ Item {
     property bool downloadOpen: false
     // 下载进度：独立页面（不再借用 DownloadPage 的 mode=2 视图）
     property bool progressOpen: false
+    property bool experimentalOpen: false
     // 联机：与下载页同一套宿主（侧栏常驻、页面自绘标题），不是全屏页
     property bool multiplayerOpen: false
     // 帮助文档：官网的 VitePress 站点。启动器不内嵌，直接开系统浏览器 ——
@@ -428,10 +439,9 @@ Item {
     property bool sideNarrowed: false          // 侧栏是否已真正收起（与页面可见性解耦）
     // MCQMH: 侧栏收缩（图标轨道 64px）—— 个性化的开关与点侧栏品牌图标共用一个值，
     // 后端 general/sideFolded 是唯一真源，这里只是它的运行期镜像，保证启动即生效。
-    property bool sideFolded: false
+    readonly property bool sideFolded: (root.b && root.b.settings()) ? root.b.settings().sideFolded : false
     function _setSideFolded(v) {
         v = !!v
-        if (root.sideFolded !== v) root.sideFolded = v
         var s = root.b ? root.b.settings() : null
         if (s && s.sideFolded !== v) s.sideFolded = v
     }
@@ -513,11 +523,6 @@ Item {
         function onColorSchemeChanged() { Theme.scheme = (root.b && root.b.colorScheme) ? root.b.colorScheme : "dark" }
 
         // MCQMH: 个性化里切「收缩侧栏」→ 立刻作用到界面（同一个值也给点图标那条路写）
-        function onGeneralSettingsChanged() {
-            var s = root.b ? root.b.settings() : null
-            if (!s) return
-            if (root.sideFolded !== !!s.sideFolded) root.sideFolded = !!s.sideFolded
-        }
 
         function onToastMessage(message) {
             if (!message || message.length === 0) return
@@ -609,7 +614,7 @@ Item {
         // 少了这个条件就会出现「进 Mod 页又马上退出，顶部光条还在一直转」。
         || (root.downloadOpen && downloadPage ? downloadPage.resourceBusy : false)
         // 只在详情页还开着的时候算它：关掉后残留的请求不该让顶部继续转
-        || (root.resDetailOpen && resDetail ? resDetail.loadingVersions : false)
+        || (root.resDetailOpen && resDetail ? (resDetail.loadingVersions || resDetail.modMatchBusy) : false)
         // 版本设置里的扫盘 / 批量改名也点亮光条（几百个 jar 几秒没反馈会以为死了）
         || (root.settingsOpen && settingsPage.busy)
         || (root.prefsOpen && prefsPage.busy)
@@ -637,8 +642,6 @@ Item {
         // 配色方案：后端是唯一真源，启动时先同步一次
         Theme.scheme = root.colorScheme
         // MCQMH: 侧栏收缩同理：上次收着，这次启动就直接是图标轨道
-        var st0 = root.b ? root.b.settings() : null
-        if (st0) root.sideFolded = !!st0.sideFolded
         // 动画速度同理：onAnimSpeedChanged 不会为「初始绑定求值」触发，
         // 不在这里赋一次，用户上次设的 2.0x 要等到下次改设置才生效。
         Theme.animSpeed = root.animSpeed
@@ -662,6 +665,11 @@ Item {
         if (Qt.application.arguments.indexOf("--ui-prefs") >= 0) {
             root.prefsOpen = true
             sideBar.currentKey = "settings"
+        }
+        if (Qt.application.arguments.indexOf("--ui-experimental") >= 0) {
+            root.experimentalOpen = true
+            root.prefsOpen = false
+            sideBar.currentKey = "experimental"
         }
         if (Qt.application.arguments.indexOf("--ui-account") >= 0) root.accountOpen = true
         // --ui-drop-test <path>：把一条路径直接喂给全局拖入分发（验收用）。
@@ -777,8 +785,6 @@ Item {
         hideSponsor: root.sponsorHidden
         // MCQMH: 收起侧栏里的使用指南项（用户隐藏了帮助文档入口时）
         hideHelp: root.helpHidden
-        // MCQMH: 全屏页收侧栏时不加宽度动画，避免页面重排被拖长
-        foldAnimate: !root.sideCollapsed
         // MCQMH: 方框图标点击回调，切换折叠态
         onFoldToggled: root._setSideFolded(!root.sideFolded)
         hostWindow: root.hostWindow
@@ -787,6 +793,7 @@ Item {
         onNavActivated: (key) => {
             // key 是稳定标识（launch/download/multiplayer/settings/progress/help/sponsor），
             // 不是显示文案 —— 文案翻译后这些判断不能跟着变。
+            if (key !== "help" && key !== "sponsor") root.experimentalOpen = key === "experimental"
             if (key === "download") {
                 // 侧栏「下载」= 下载列表页：从配置态或独立进度页回来都先回到列表
                 downloadPage.resetToList()
@@ -807,6 +814,11 @@ Item {
                 root.downloadOpen = false
                 root.progressOpen = false
                 root.multiplayerOpen = true
+            } else if (key === "experimental") {
+                root.prefsOpen = false
+                root.downloadOpen = false
+                root.progressOpen = false
+                root.multiplayerOpen = false
             } else if (key === "settings") {
                 // 设置 = 全局默认值（独立全屏页）
                 // 记住进来之前停在哪一项（点「设置」时 currentKey 已经被 SideBar 改掉了，
@@ -833,13 +845,10 @@ Item {
                 Qt.openUrlExternally(root.sponsorUrl)
             }
         }
-        // 快起：前 40% 时间就收掉大部分宽度，与页面淡入同帧开始，视觉上是一次动作。
-        // 复原（关闭全屏页）时 duration 归 0：那一刻全屏页还完全不透明，宽度跳变看不见；
-        // 若也给 320ms，下面的列表要在整段动画里连续重排，最后半段露出来时就是一顿。
+        // 手动折叠和展开共用一条宽度动画，SideBar 的图标及文字跟随实际宽度变化。
         Behavior on width {
             NumberAnimation {
-                // 版本页/账户页照旧给动画；资源详情只在"延后收起"那一刻给动画（页面已不透明）；还原一律立刻
-                duration: (root.sideNarrowed || root.versionsOpen || root.accountOpen) ? Theme.durPage : 0
+                duration: root.sideCollapsed ? Theme.durPage : Theme.durSlow
                 easing.type: Theme.easeEnter
             }
         }
@@ -881,7 +890,7 @@ Item {
             //   · 位移(-22)/缩放(0.99) 会在页面四周留 1~22px 的缝，缝里露窗口外 → 「一圈白边」；
             //   · 整页 opacity 动画会变成一块只在切回时出现的「阴影」，切出时没有，很突兀。
             // 所以页面本体彻底不做动画，动感全部交给页内组件（StagePage.playEnter）。
-            readonly property bool shifted: (root.downloadOpen || root.progressOpen
+            readonly property bool shifted: (root.downloadOpen || root.progressOpen || root.experimentalOpen
                                              || root.fullOpen || root.multiplayerOpen)
             // 页面本体**不做任何透明度/几何动画**：
             //   · 几何（位移/缩放）会在边缘留缝，缝里露的是窗口外 → 白边；
@@ -896,7 +905,7 @@ Item {
             StagePage {
                 id: stagePage
                 anchors.fill: parent
-                enabled: !root.fullOpen && !root.downloadOpen && !root.progressOpen && !root.multiplayerOpen
+                enabled: !root.fullOpen && !root.downloadOpen && !root.progressOpen && !root.multiplayerOpen && !root.experimentalOpen
                 hostWindow: root.hostWindow
                 narrow: root.narrow
                 toast: toastHost
@@ -1099,20 +1108,7 @@ Item {
                 id: prefsPage
                 anchors.fill: parent
                 toast: toastHost
-                onClose: {
-                    root.prefsOpen = false
-                    // 还原侧栏选中项，否则退出后仍高亮「设置」
-                    var back = root.prefsPrevKey
-                    sideBar.currentKey = back
-                    // 进设置时把所有页面都关掉了（设置是全屏页，声明顺序上联机/下载宿主在它前面，
-                    // 不关就会被压在设置底下继续显示）。所以退出时必须**按还原的侧栏项把页面开回来** ——
-                    // 之前只还原了侧栏高亮，于是「联机页进设置再退出」会变成
-                    // 侧栏高亮联机、画面却是启动页（影报的正是这个）。
-                    root.multiplayerOpen = (back === "multiplayer")
-                    root.downloadOpen = (back === "download")
-                    root.progressOpen = (back === "progress")
-                    console.info("[ui] 退出设置，还原页面: " + back)
-                }
+                onClose: root.closePreferences()
             }
         }
     }
@@ -1342,6 +1338,24 @@ Item {
             anchors.fill: parent
             toast: toastHost
         }
+        }
+    }
+
+    // 实验性功能与下载进度同级，始终保留主侧栏，便于即时预览折叠效果。
+    Item {
+        id: experimentalHost
+        anchors.left: sideBar.right
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        visible: root.experimentalOpen && !root.fullOpen
+        clip: true
+        Rectangle { anchors.fill: parent; color: Theme.bg }
+        ExperimentalPage {
+            id: experimentalPage
+            anchors.fill: parent
+            hostWindow: root.hostWindow
+            toast: toastHost
         }
     }
 

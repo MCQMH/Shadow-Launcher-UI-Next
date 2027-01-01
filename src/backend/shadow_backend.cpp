@@ -28,6 +28,7 @@
 #include "../utils/secure_wipe.h"
 #include "../multiplayer/encrypted_addr.h"  // kWorker offset constants
 #include "../core/version_downloader.h"
+#include "../core/launcher.h"
 #include "../core/geoip_service.h"
 #include "../core/mc_language.h"
 #include <QApplication>
@@ -51,6 +52,7 @@
 #include <QtCore/private/qzipreader_p.h>   // 读 jar 内 version.json（MC 版本的最终兜底）
 #include <QRegularExpression>
 #include <functional>
+#include <algorithm>
 #include "account_backend.h"
 #include "yggdrasil_backend.h"
 #include "app_backend.h"
@@ -1714,27 +1716,16 @@ QStringList ShadowBackend::aprilFoolVersions() const {
     return list;
 }
 
-void ShadowBackend::refreshVersionDetails()
+static QVariantList scanInstalledVersionDetails(const QString& gameDirPath,
+                                                const QVector<McVersion>& cached,
+                                                const QString& vanillaLabel)
 {
-    // 两阶段异步：① 设置扫描状态让 QML 显示加载指示器
-    //              ② 下一事件循环再执行实际扫描（给 QML 渲染时间）
-    QTimer::singleShot(0, this, [this]() {
-        if (m_isScanningVersions) return;
-        m_isScanningVersions = true;
-        emit scanningChanged();
-
-        // 扫描体放到 worker 线程（大版本目录遍历/尺寸统计可能耗时数百 ms，避免卡 UI）
-        const QString gameDirPath = m_app->gameDir();
-        QtConcurrent::run([this, gameDirPath]() {
-            QVariantList local;
-            QDir gameDir(gameDirPath);
-        QString versionsPath = gameDir.absoluteFilePath(QStringLiteral("versions"));
-        QDir versionsDir(versionsPath);
-        if (versionsDir.exists()) {
+    QVariantList local;
+    QDir versionsDir(QDir(gameDirPath).absoluteFilePath(QStringLiteral("versions")));
+    if (!versionsDir.exists()) return local;
 
     // Map of known MC versions to their types (from cached manifest)
     QMap<QString, QString> knownTypes;
-    auto cached = m_version->cachedMcVersions();
     for (const auto& v : cached) {
         knownTypes[v.id] = v.type;
     }
@@ -1776,6 +1767,7 @@ void ShadowBackend::refreshVersionDetails()
 
         QVariantMap detail;
         detail[QStringLiteral("id")] = versionId;
+        detail[QStringLiteral("jsonId")] = verJson.value(QStringLiteral("id")).toString();
 
         // ── Determine base MC version（多路取证，认不出就留空，绝不拿目录名冒充）──
         // ① inheritsFrom：加载器版本的标准写法，最可靠
@@ -1794,10 +1786,10 @@ void ShadowBackend::refreshVersionDetails()
             if (!inherits.isEmpty()) {
                 baseMcVersion = inherits;
                 baseMcSource = QStringLiteral("inheritsFrom");
-            } else if (mcVerRe.match(clientVer).hasMatch()) {
+            } else if (!clientVer.isEmpty()) {
                 baseMcVersion = clientVer;
                 baseMcSource = QStringLiteral("clientVersion");
-            } else if (mcVerRe.match(jsonId).hasMatch()) {
+            } else if (mcVerRe.match(jsonId).hasMatch() || knownTypes.contains(jsonId)) {
                 baseMcVersion = jsonId;
                 baseMcSource = QStringLiteral("jsonId");
             }
@@ -1809,7 +1801,7 @@ void ShadowBackend::refreshVersionDetails()
                 if (!jarVerBytes.isEmpty()) {
                     const QString jarVer = QJsonDocument::fromJson(jarVerBytes).object()
                                              .value(QStringLiteral("id")).toString();
-                    if (mcVerRe.match(jarVer).hasMatch()) {
+                    if (!jarVer.isEmpty()) {
                         baseMcVersion = jarVer;
                         baseMcSource = QStringLiteral("jarVersionJson");
                     }
@@ -1818,15 +1810,17 @@ void ShadowBackend::refreshVersionDetails()
         }
 
         // ── 从版本 JSON 内容检测加载器类型 ──
-        QString loaderType = tr("原版");
+        QString loaderType = vanillaLabel;
         QString loaderVersion;
 
         // Try to detect loader from versionId pattern: "XX.X-neoforge-XX.X" etc.
         static const QRegularExpression loaderIdPattern(R"(^(.+?)-(neoforge|forge|fabric|quilt)-(.+)$)");
         QRegularExpressionMatch loaderMatch = loaderIdPattern.match(versionId);
         if (loaderMatch.hasMatch()) {
-            baseMcVersion = loaderMatch.captured(1);
-            baseMcSource = QStringLiteral("dirName");
+            if (baseMcVersion.isEmpty()) {
+                baseMcVersion = loaderMatch.captured(1);
+                baseMcSource = QStringLiteral("dirName");
+            }
             loaderVersion = loaderMatch.captured(3);
         }
 
@@ -1834,17 +1828,9 @@ void ShadowBackend::refreshVersionDetails()
         // This is more reliable than filesystem markers — a NeoForge version with
         // a mods/ dir but without neoforge/ marker would be misidentified as Forge.
         if (!jsonText.isEmpty()) {
-            // Order matters: OptiFine/LiteLoader are standalone; NeoForge must be
-            // checked BEFORE Forge (Forge check explicitly excludes "net.neoforge").
-            if (jsonText.contains(QStringLiteral("optifine"), Qt::CaseInsensitive)) {
-                loaderType = QStringLiteral("OptiFine");
-                static const QRegularExpression ofVerRe(QStringLiteral("HD_U_([^\":/]+)"));
-                QRegularExpressionMatch ofM = ofVerRe.match(jsonText);
-                if (ofM.hasMatch())
-                    loaderVersion = ofM.captured(1);
-            } else if (jsonText.contains(QStringLiteral("liteloader"), Qt::CaseInsensitive)) {
-                loaderType = QStringLiteral("LiteLoader");
-            } else if (jsonText.contains(QStringLiteral("net.fabricmc:fabric-loader"))
+            // 优先识别实际主加载器；Forge 等与 OptiFine 共存时仍按主加载器匹配。
+            // NeoForge 必须先于 Forge 判断。
+            if (jsonText.contains(QStringLiteral("net.fabricmc:fabric-loader"))
                        || jsonText.contains(QStringLiteral("org.quiltmc:quilt-loader"))) {
                 loaderType = jsonText.contains(QStringLiteral("org.quiltmc:quilt-loader"))
                     ? QStringLiteral("Quilt") : QStringLiteral("Fabric");
@@ -1889,11 +1875,20 @@ void ShadowBackend::refreshVersionDetails()
                             loaderVersion = fgM.captured(1);
                     }
                 }
+            } else if (jsonText.contains(QStringLiteral("optifine"), Qt::CaseInsensitive)) {
+                loaderType = QStringLiteral("OptiFine");
+                static const QRegularExpression ofVerRe(QStringLiteral("HD_U_([^\":/]+)"));
+                QRegularExpressionMatch ofM = ofVerRe.match(jsonText);
+                if (ofM.hasMatch())
+                    loaderVersion = ofM.captured(1);
+            } else if (jsonText.contains(QStringLiteral("liteloader"), Qt::CaseInsensitive)) {
+                loaderType = QStringLiteral("LiteLoader");
             }
         }
 
+        detail[QStringLiteral("loaderFromMetadata")] = loaderType != vanillaLabel;
         // Fallback: versionId pattern when JSON detection didn't match
-        if (loaderType == tr("原版") && loaderMatch.hasMatch()) {
+        if (loaderType == vanillaLabel && loaderMatch.hasMatch()) {
             QString key = loaderMatch.captured(2);
             if (key == QStringLiteral("neoforge")) loaderType = QStringLiteral("NeoForge");
             else if (key == QStringLiteral("forge")) loaderType = QStringLiteral("Forge");
@@ -1911,7 +1906,7 @@ void ShadowBackend::refreshVersionDetails()
         QString vtype = knownTypes.value(baseMcVersion, QString());
         if (vtype.isEmpty()) {
             // Not in manifest — run heuristic ONLY for vanilla versions
-            if (loaderType == tr("原版") && baseMcVersion.contains(QRegularExpression(QStringLiteral("\\dw\\d|alpha|beta|inf"))))
+            if (loaderType == vanillaLabel && baseMcVersion.contains(QRegularExpression(QStringLiteral("\\dw\\d|alpha|beta|inf"))))
                 vtype = QStringLiteral("old");
             else
                 vtype = QStringLiteral("release");
@@ -1987,17 +1982,205 @@ void ShadowBackend::refreshVersionDetails()
         local.append(detail);
     }
 
-        }  // end if (versionsDir.exists())
-        QMetaObject::invokeMethod(this, [this, local]() {
-            m_versionDetails = local;
-            emit versionDetailsReady();
-            emit logMessage(tr("已扫描 %1 个已安装版本").arg(m_versionDetails.size()));
+    return local;
+}
+
+// 只做安装目标筛选所需的磁盘完整性检查，不启动游戏、不修复或改动实例。
+static bool modTargetFilePresent(const QString& path, qint64 size = -1)
+{
+    const QFileInfo file(path);
+    return file.isFile() && file.isReadable() && (size < 0 ? file.size() > 0 : file.size() == size);
+}
+
+static bool modTargetAssetsPresent(const QString& root, const QJsonObject& json,
+                                   QHash<QString, bool>& checked)
+{
+    const auto index = json.value(QStringLiteral("assetIndex")).toObject();
+    QString id = index.value(QStringLiteral("id")).toString();
+    if (id.isEmpty()) id = json.value(QStringLiteral("assets")).toString();
+    if (id.isEmpty()) return index.isEmpty();
+    if (!VersionBackend::isValidVersionName(id)) return false;
+    if (checked.contains(id)) return checked.value(id);
+    const QString path = root + QStringLiteral("/assets/indexes/") + id + QStringLiteral(".json");
+    if (!modTargetFilePresent(path)) {
+        checked.insert(id, false);
+        return false;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    const auto objects = QJsonDocument::fromJson(file.readAll()).object().value(QStringLiteral("objects"));
+    if (!objects.isObject()) return false;
+    const QJsonObject objectMap = objects.toObject();
+    static const QRegularExpression shaPattern(QStringLiteral("^[0-9a-fA-F]{40}$"));
+    for (const auto& value : objectMap) {
+        const auto entry = value.toObject();
+        const QString hash = entry.value(QStringLiteral("hash")).toString();
+        if (!shaPattern.match(hash).hasMatch()) { checked.insert(id, false); return false; }
+        const QString objectPath = root + QStringLiteral("/assets/objects/") + hash.left(2) + QLatin1Char('/') + hash;
+        if (!modTargetFilePresent(objectPath, entry.value(QStringLiteral("size")).toInteger(-1))) {
+            checked.insert(id, false);
+            return false;
+        }
+    }
+    checked.insert(id, true);
+    return true;
+}
+
+static bool completeModInstance(const QString& root, const QString& instanceId,
+                                const QHash<QString, QString>& parentDirectories,
+                                QHash<QString, bool>& assetsChecked, bool vanilla)
+{
+    QString currentId = instanceId;
+    QSet<QString> seen;
+    bool hasMainClass = false;
+    bool hasCoreJar = false;
+    const QString librariesDir = QDir::cleanPath(root + QStringLiteral("/libraries"));
+    while (!currentId.isEmpty()) {
+        if (!VersionBackend::isValidVersionName(currentId) || seen.contains(currentId)) return false;
+        seen.insert(currentId);
+        const QString dir = root + QStringLiteral("/versions/") + currentId;
+        if (QFileInfo::exists(dir + QStringLiteral("/.download_progress.json"))) return false;
+        QFile file(VersionBackend::findVersionJson(dir, currentId));
+        if (!file.open(QIODevice::ReadOnly)) return false;
+        const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+        if (json.value(QStringLiteral("id")).toString().isEmpty()) return false;
+        hasMainClass |= !json.value(QStringLiteral("mainClass")).toString().isEmpty();
+        const QString parent = json.value(QStringLiteral("inheritsFrom")).toString();
+        const QString jar = VersionBackend::findVersionJar(dir, currentId);
+        if (parent.isEmpty() && jar.isEmpty()) return false;
+        if (!jar.isEmpty()) {
+            // 本启动器的加载器可能修补客户端 JAR，原版/继承原版才可直接用官方尺寸。
+            const qint64 expectedSize = (vanilla || currentId != instanceId)
+                ? json.value(QStringLiteral("downloads")).toObject().value(QStringLiteral("client"))
+                    .toObject().value(QStringLiteral("size")).toInteger(-1) : -1;
+            if (!modTargetFilePresent(jar, expectedSize > 0 ? expectedSize : -1)) return false;
+            QZipReader archive(jar);
+            const auto entries = archive.fileInfoList();
+            if (archive.status() != QZipReader::NoError || entries.isEmpty()) return false;
+            if (parent.isEmpty()) {
+                const bool containsClasses = std::any_of(entries.cbegin(), entries.cend(), [](const auto& entry) {
+                    return entry.isFile && entry.filePath.endsWith(QStringLiteral(".class"));
+                });
+                if (!containsClasses) return false;
+            }
+            hasCoreJar = true;
+        }
+        for (const auto& value : json.value(QStringLiteral("libraries")).toArray()) {
+            const QJsonObject library = value.toObject();
+            if (!Launcher::shouldIncludeLibrary(library)) continue;
+            const QString libPath = Launcher::resolveLibraryPath(library, librariesDir);
+            if (libPath.isEmpty()) continue;
+            const auto downloads = library.value(QStringLiteral("downloads")).toObject();
+            const auto artifact = downloads.value(QStringLiteral("artifact")).toObject();
+            const QString artifactPath = artifact.value(QStringLiteral("path")).toString();
+            qint64 expectedSize = -1;
+            if (!artifactPath.isEmpty() && QDir::cleanPath(librariesDir + QLatin1Char('/') + artifactPath) == QDir::cleanPath(libPath))
+                expectedSize = artifact.value(QStringLiteral("size")).toInteger(-1);
+            if (!QDir::cleanPath(libPath).startsWith(librariesDir + QLatin1Char('/'))
+                || !modTargetFilePresent(libPath, expectedSize > 0 ? expectedSize : -1))
+                return false;
+        }
+        if (!modTargetAssetsPresent(root, json, assetsChecked)) return false;
+        if (parent.isEmpty()) break;
+        if (!VersionBackend::isValidVersionName(parent)) return false;
+        const QString directDir = root + QStringLiteral("/versions/") + parent;
+        currentId = VersionBackend::findVersionJson(directDir, parent).isEmpty()
+            ? parentDirectories.value(parent, parent) : parent;
+    }
+    return hasMainClass && hasCoreJar;
+}
+
+void ShadowBackend::requestModInstallTargets(int requestId, const QString& mcVersion, const QString& loader)
+{
+    const QString root = m_app->gameDir();
+    const auto cached = m_version->cachedMcVersions();
+    const QString vanillaLabel = tr("原版");
+    const QString want = loader.trimmed().toLower();
+    auto* watcher = new QFutureWatcher<QVariantList>(this);
+    connect(watcher, &QFutureWatcher<QVariantList>::finished, this, [this, watcher, requestId, root]() {
+        const auto matches = watcher->result();
+        watcher->deleteLater();
+        QVariantList targets;
+        if (m_app->gameDir() == root) {
+            QSet<QString> installing;
+            for (const auto& entry : m_version->activeDownloads())
+                installing.insert(entry.toMap().value(QStringLiteral("versionId")).toString());
+            for (const auto& entry : m_version->downloadQueue())
+                installing.insert(entry.toMap().value(QStringLiteral("versionId")).toString());
+            auto* cards = qobject_cast<InstallCardModel*>(m_version->installCardsModel());
+            if (cards) {
+                for (int i = 0; i < cards->count(); ++i) {
+                    const auto* card = cards->cardAt(i);
+                    if (card && card->type != QStringLiteral("resource") && !card->failed && card->progress < 1.0)
+                        installing.insert(card->iid);
+                }
+            }
+            for (const auto& entry : matches) {
+                auto target = entry.toMap();
+                const QString id = target.value(QStringLiteral("id")).toString();
+                if (installing.contains(id)) continue;
+                if (!QFileInfo(target.value(QStringLiteral("jsonPath")).toString()).isFile()) continue;
+                const QString gameDir = m_settings->getVersionGameDir(id);
+                const QFileInfo mods(QDir(gameDir).filePath(QStringLiteral("mods")));
+                if (gameDir.isEmpty() || !QFileInfo(gameDir).isDir() || (mods.exists() && !mods.isDir())) continue;
+                target.insert(QStringLiteral("gameDir"), gameDir);
+                target.insert(QStringLiteral("modsDir"), mods.absoluteFilePath());
+                targets.append(target);
+            }
+        }
+        emit modInstallTargetsReady(requestId, targets);
+    });
+    watcher->setFuture(QtConcurrent::run([root, cached, vanillaLabel, mcVersion, want]() {
+        QVariantList matches;
+        if (root.isEmpty() || mcVersion.isEmpty()) return matches;
+        const auto details = scanInstalledVersionDetails(root, cached, vanillaLabel);
+        QHash<QString, QString> parentDirectories;
+        for (const auto& entry : details) {
+            const auto detail = entry.toMap();
+            parentDirectories.insert(detail.value(QStringLiteral("jsonId")).toString(), detail.value(QStringLiteral("id")).toString());
+        }
+        QHash<QString, bool> assetsChecked;
+        for (const auto& entry : details) {
+            const auto detail = entry.toMap();
+            if (detail.value(QStringLiteral("mcVersion")).toString() != mcVersion) continue;
+            const QString loaderType = detail.value(QStringLiteral("loaderType")).toString();
+            const bool vanilla = loaderType == vanillaLabel || loaderType.isEmpty();
+            if (want.isEmpty() ? !vanilla : (loaderType.toLower() != want || !detail.value(QStringLiteral("loaderFromMetadata")).toBool())) continue;
+            if (!completeModInstance(root, detail.value(QStringLiteral("id")).toString(), parentDirectories, assetsChecked, vanilla)) continue;
+            matches.append(detail);
+        }
+        return matches;
+    }));
+}
+
+void ShadowBackend::refreshVersionDetails()
+{
+    QTimer::singleShot(0, this, [this]() {
+        if (m_isScanningVersions) return;
+        m_isScanningVersions = true;
+        emit scanningChanged();
+        const QString gameDirPath = m_app->gameDir();
+        const auto cached = m_version->cachedMcVersions();
+        const QString vanillaLabel = tr("原版");
+        auto* watcher = new QFutureWatcher<QVariantList>(this);
+        connect(watcher, &QFutureWatcher<QVariantList>::finished, this, [this, watcher, gameDirPath]() {
+            const auto local = watcher->result();
+            watcher->deleteLater();
+            if (m_app->gameDir() == gameDirPath) {
+                m_versionDetails = local;
+                emit versionDetailsReady();
+                emit logMessage(tr("已扫描 %1 个已安装版本").arg(m_versionDetails.size()));
+            }
             m_isScanningVersions = false;
             emit scanningChanged();
-        }, Qt::QueuedConnection);
-        });  // end QtConcurrent::run lambda
-    });  // end outer QTimer::singleShot lambda
+            if (m_app->gameDir() != gameDirPath) refreshVersionDetails();
+        });
+        watcher->setFuture(QtConcurrent::run([gameDirPath, cached, vanillaLabel]() {
+            return scanInstalledVersionDetails(gameDirPath, cached, vanillaLabel);
+        }));
+    });
 }
+
 
 QVariantMap ShadowBackend::systemMemoryInfo() const {
     return m_settings->getMemoryStatus();

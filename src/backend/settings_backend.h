@@ -39,6 +39,10 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool showWhenReady READ showWhenReady WRITE setShowWhenReady NOTIFY generalSettingsChanged)
     // MCQMH: 侧栏收缩（图标轨道）；点侧栏品牌图标也能切换，两处共用一个值
     Q_PROPERTY(bool sideFolded READ sideFolded WRITE setSideFolded NOTIFY generalSettingsChanged)
+    Q_PROPERTY(bool windowResizeEnabled READ windowResizeEnabled WRITE setWindowResizeEnabled NOTIFY generalSettingsChanged)
+    Q_PROPERTY(bool modInstanceMatchingEnabled READ modInstanceMatchingEnabled WRITE setModInstanceMatchingEnabled NOTIFY generalSettingsChanged)
+    Q_PROPERTY(int savedWindowWidth READ savedWindowWidth NOTIFY savedWindowSizeChanged)
+    Q_PROPERTY(int savedWindowHeight READ savedWindowHeight NOTIFY savedWindowSizeChanged)
     Q_PROPERTY(QString customBgPath READ customBgPath WRITE setCustomBgPath NOTIFY customBgChanged)
     Q_PROPERTY(qreal cropX READ cropX WRITE setCropX NOTIFY customBgChanged)
     Q_PROPERTY(qreal cropY READ cropY WRITE setCropY NOTIFY customBgChanged)
@@ -233,6 +237,23 @@ public:
         saveSettings();
         emit generalSettingsChanged();
     }
+    bool windowResizeEnabled() const { return m_windowResizeEnabled; }
+    Q_INVOKABLE void setWindowResizeEnabled(bool v) {
+        if (m_windowResizeEnabled == v) return;
+        m_windowResizeEnabled = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
+    bool modInstanceMatchingEnabled() const { return m_modInstanceMatchingEnabled; }
+    Q_INVOKABLE void setModInstanceMatchingEnabled(bool v) {
+        if (m_modInstanceMatchingEnabled == v) return;
+        m_modInstanceMatchingEnabled = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
+    int savedWindowWidth() const { return m_savedWindowWidth; }
+    int savedWindowHeight() const { return m_savedWindowHeight; }
+    Q_INVOKABLE void setSavedWindowSize(int width, int height);
     // MCQMH: 隐藏侧栏「使用指南」入口（用户可在设置→关于里自行隐藏/恢复）
     bool helpHidden() const { return m_helpHidden; }
     Q_INVOKABLE void setHelpHidden(bool v) {
@@ -371,6 +392,7 @@ signals:
     void javaReadyChanged();
     void memorySettingsChanged();
     void generalSettingsChanged();
+    void savedWindowSizeChanged();
     void gameDirChanged();
     void embeddedLoginChanged();
 
@@ -460,6 +482,10 @@ private:
     bool m_showWhenReady = false;
     // MCQMH: 侧栏是否收成图标轨道
     bool m_sideFolded = false;
+    bool m_windowResizeEnabled = false;
+    bool m_modInstanceMatchingEnabled = true;
+    int m_savedWindowWidth = 0;
+    int m_savedWindowHeight = 0;
 
     int m_languageIndex = 0;
     int m_launchLanguageIndex = 0;

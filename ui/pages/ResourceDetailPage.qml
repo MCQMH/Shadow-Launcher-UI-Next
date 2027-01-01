@@ -70,9 +70,16 @@ Item {
     property var dlQueue: []
     property var pendingJob: null
     property var pendingModpackInstall: null
-    // MCQMH: Mod 安装确认弹窗：点安装前先确认「装的是谁、装到哪」
+    // 每次筛选持有独立编号，离页、切换文件或重新筛选后忽略旧结果。
     property var pendingModInstall: null
-    property var installTargetInfo: null
+    property var modInstallTargets: []
+    property int modInstallIndex: -1
+    property int modMatchId: 0
+    property bool modMatchBusy: false
+    property var validatingTarget: null
+    property string modMatchError: ""
+    readonly property bool modInstanceMatchingEnabled: !page.b || !page.b.settings()
+        || page.b.settings().modInstanceMatchingEnabled
     property string modpackInstallName: ""
     property string modpackInstallNameError: ""
     property string modpackInstallError: ""
@@ -108,9 +115,7 @@ Item {
         else {
             page.revealStep = 0
             if (modpackNamePopup) modpackNamePopup.close()
-            // MCQMH: 离页时把安装确认框一并收掉（否则下次进来还挂着上次的待装文件）
-            if (modInstallPopup) modInstallPopup.close()
-            page.pendingModInstall = null
+            page.cancelModInstall()
         }
     }
     Timer {
@@ -176,12 +181,19 @@ Item {
                                            && currentFile.id !== latest.id
 
     // 换资源必须清掉选择：否则旧 id 会带到下一个资源的详情页
-    onSlugChanged: { page.pickedId = ""; page.showOld = false }
+    onSlugChanged: { page.pickedId = ""; page.showOld = false; page.cancelModInstall() }
+    onSelGameChanged: if (page.pendingModInstall) page.cancelModInstall()
+    onSelLoaderChanged: if (page.pendingModInstall) page.cancelModInstall()
 
     // 换文件时让主卡文字轻闪一下：值本身是瞬间变的，用户很难注意到「我换到另一个版本了」。
     // 与项目其它「内容更新」同款手法：opacity 变低再回升，一段 durFast 就够，不做花哨的位移动画。
     property bool fileFlash: false
-    onCurrentFileChanged: { page.fileFlash = true; fileFlashTimer.restart() }
+    onCurrentFileChanged: {
+        page.fileFlash = true
+        fileFlashTimer.restart()
+        if (page.pendingModInstall && (!page.currentFile || page.currentFile.url !== page.pendingModInstall.url))
+            page.cancelModInstall()
+    }
     Timer { id: fileFlashTimer; interval: Theme.durFast; onTriggered: page.fileFlash = false }
     readonly property int reqCount: {
         var n = 0
@@ -203,6 +215,7 @@ Item {
 
     onItemChanged: {
         if (modpackNamePopup) modpackNamePopup.close()
+        if (page.pendingModInstall) page.cancelModInstall()
         Qt.callLater(page.loadVersions)
     }
     Component.onCompleted: if (slug.length > 0) Qt.callLater(page.loadVersions)
@@ -424,6 +437,7 @@ Item {
     Connections {
         target: page.b
         enabled: page.b !== null
+        function onModInstallTargetsReady(requestId, targets) { page.acceptModInstallTargets(requestId, targets) }
         function onModVersionsPartial(s, vers, details) { page.applyVersions(s, vers, details) }
         function onShaderVersionsPartial(s, vers, details) { page.applyVersions(s, vers, details) }
         function onResourcepackVersionsPartial(s, vers, details) { page.applyVersions(s, vers, details) }
@@ -700,62 +714,93 @@ Item {
         page.downloadFiles()
     }
 
-    // MCQMH: 在已装实例里找「同游戏版本 + 同加载器」且非整合包的目标（决定弹窗里那句「将安装至…」）
-    function findInstallTarget() {
-        if (!page.b || !page.b.versionDetails || !page.selGame) return null
-        var want = String(page.selLoader || "").toLowerCase()
-        var list = page.b.versionDetails
-        for (var i = 0; i < list.length; ++i) {
-            var v = list[i]
-            if (!v || v.isModpack === true) continue
-            if (String(v.mcVersion || "") !== String(page.selGame || "")) continue
-            var lt = String(v.loaderType || "")
-            var isVanilla = (lt.length === 0 || lt === qsTranslate("ShadowLauncher::ShadowBackend", "原版"))
-            if (want.length > 0 ? (lt.toLowerCase() !== want) : !isVanilla) continue
-            var gd = String(page.b.getVersionGameDir(v.id) || "").replace(/[\\/]+$/, "")
-            if (gd.length === 0) continue
-            var modsDir = gd + "/mods"
-            // 没有 mods/ 目录就不硬装（后端不会替我们建），退回「另存为」由用户决定落哪
-            if (page.b.dirExists(modsDir) !== true) continue
-            return { id: String(v.id || ""), mc: String(v.mcVersion || ""),
-                     loader: (isVanilla ? "" : lt), modsDir: modsDir, gameDir: gd }
-        }
-        return null
+    function targetLabel(target) {
+        var loader = target.loaderType || qsTr("原版")
+        if (target.loaderVersion) loader += " " + target.loaderVersion
+        return target.id + " (" + target.mcVersion + " + " + loader + ")"
     }
 
-    // MCQMH: 目的地文案：有实例就是「版本 + 加载器」，没有就说清会走另存为
-    readonly property string installTargetLabel: {
-        var t = page.installTargetInfo
-        if (!t) return ""
-        var ldr = t.loader.length > 0 ? t.loader : qsTr("原版")
-        return t.id + " (" + t.mc + " + " + ldr + ")"
+    function cancelModInstall() {
+        if (page.status === qsTr("正在筛选匹配的实例…")) page.status = ""
+        page.modMatchId++
+        page.modMatchBusy = false
+        page.pendingModInstall = null
+        page.validatingTarget = null
+        page.modInstallTargets = []
+        page.modInstallIndex = -1
+        page.modMatchError = ""
+        if (modInstallPopup && modInstallPopup.visible) modInstallPopup.close()
     }
 
-    // MCQMH: Mod 点安装先弹确认（整合包走命名框，其它类型仍走原下载流程）
-    function requestModInstall() {
+    function requestModInstall(withDependencies) {
+        if (!page.b || page.modMatchBusy || page.pendingModInstall) return
         var v = page.currentFile
         if (!v || !v.url) { page.status = qsTr("该组合没有可下载文件"); return }
-        page.installTargetInfo = page.findInstallTarget()
-        page.pendingModInstall = {
-            url: v.url,
-            filename: v.filename || page.depFallbackName({ slug: page.slug, version_number: v.version }),
-            size: v.size || 0, sha1: v.sha1 || ""
+        var includeDeps = withDependencies !== false
+        if (!page.modInstanceMatchingEnabled) {
+            if (includeDeps) page.downloadFiles()
+            else page.installLatest()
+            return
         }
-        modInstallPopup.open()
+        if (includeDeps && page.depsLoading) { page.status = qsTr("前置还在解析，请稍候"); return }
+        page.pendingModInstall = { url: v.url, game: page.selGame, loader: page.selLoader,
+                                   includeDeps: includeDeps }
+        page.modMatchError = ""
+        page.modInstallTargets = []
+        page.modInstallIndex = -1
+        page.modMatchBusy = true
+        page.status = qsTr("正在筛选匹配的实例…")
+        page.b.requestModInstallTargets(++page.modMatchId, page.selGame, page.selLoader)
     }
 
-    // MCQMH: 确认安装：命中实例就直接落到它的 mods/，没命中就退回原来「另存为」
+    function acceptModInstallTargets(requestId, targets) {
+        if (requestId !== page.modMatchId || !page.pendingModInstall) return
+        page.modMatchBusy = false
+        if (page.status === qsTr("正在筛选匹配的实例…")) page.status = ""
+        if (!page.currentFile || page.currentFile.url !== page.pendingModInstall.url
+                || page.selGame !== page.pendingModInstall.game || page.selLoader !== page.pendingModInstall.loader) {
+            page.cancelModInstall()
+            return
+        }
+        if (page.validatingTarget) {
+            var selected = page.validatingTarget
+            page.validatingTarget = null
+            for (var i = 0; i < targets.length; ++i) {
+                var target = targets[i]
+                if (target.id === selected.id && target.modsDir === selected.modsDir) {
+                    var includeDeps = page.pendingModInstall.includeDeps
+                    page.cancelModInstall()
+                    page.installToModsDir(target, includeDeps)
+                    return
+                }
+            }
+            page.modMatchError = qsTr("所选实例已失效，请重新选择或另存为。")
+        }
+        page.modInstallTargets = targets || []
+        page.modInstallIndex = -1
+        targetSelect.currentIndex = -1
+        if (!modInstallPopup.visible) modInstallPopup.open()
+    }
+
     function confirmModInstall() {
-        var t = page.installTargetInfo
-        modInstallPopup.close()
-        if (!page.pendingModInstall) return
-        page.pendingModInstall = null
-        if (!t) { page.downloadFiles(); return }
-        page.installToModsDir(t)
+        if (!page.pendingModInstall || page.modMatchBusy
+                || page.modInstallIndex < 0 || page.modInstallIndex >= page.modInstallTargets.length) return
+        // 确认前再次核对磁盘和活动目录，不能把选择时有效、现已删除或改变的实例当目标。
+        page.validatingTarget = page.modInstallTargets[page.modInstallIndex]
+        page.modMatchBusy = true
+        page.b.requestModInstallTargets(++page.modMatchId, page.pendingModInstall.game, page.pendingModInstall.loader)
     }
 
-    // MCQMH: 装进实例 mods/（批量模式下不弹保存框，逐条查重由 nextInQueue 负责）
-    function installToModsDir(target) {
+    function saveModAs() {
+        if (!page.pendingModInstall || page.modMatchBusy) return
+        var includeDeps = page.pendingModInstall.includeDeps
+        page.cancelModInstall()
+        if (includeDeps) page.downloadFiles()
+        else page.installLatest()
+    }
+
+    // 装进所选实例的 mods/，沿用批量队列及目标查重；首次安装会由下载器创建目录。
+    function installToModsDir(target, includeDeps) {
         page.submitted = 0
         page.missedDeps = []
         page.skippedExisting = 0
@@ -764,15 +809,16 @@ Item {
         page.dialogBusy = false
         page.dlQueue = []
         page.pendingJob = null
-        if (page.depsLoading) { page.status = qsTr("前置还在解析，请稍候"); return }
+        if (includeDeps && page.depsLoading) { page.status = qsTr("前置还在解析，请稍候"); return }
         var jobs = page.buildJobs()
+        if (!includeDeps) jobs = jobs.slice(0, 1)
         if (jobs.length === 0) { page.status = qsTr("该组合没有可下载文件"); return }
         page.planJobs = jobs
         page.planTotal = jobs.length
         page.batchMode = true
         page.targetDir = target.modsDir
         page.lastDir = target.gameDir
-        page.status = qsTr("正在安装到 %1").arg(page.installTargetLabel)
+        page.status = qsTr("正在安装到 %1").arg(page.targetLabel(target))
         page.startPlan()
     }
 
@@ -1179,16 +1225,17 @@ Item {
         }
     }
 
-    // MCQMH: 「要安装此 Mod 吗？」——安装前把要装的东西和落地位置说清楚
+    // 筛选完成后显示所有匹配的实例，用户明确选择安装目标。
     Popup {
         id: modInstallPopup
         parent: page
         anchors.centerIn: parent
-        width: Math.min(400, Math.max(0, page.width - 32))
+        width: Math.min(450, Math.max(0, page.width - 32))
         modal: true
         focus: true
         padding: 0
         closePolicy: Popup.CloseOnEscape
+        onClosed: if (page.pendingModInstall) page.cancelModInstall()
         transformOrigin: Item.Center
         enter: Transition {
             ParallelAnimation {
@@ -1277,16 +1324,34 @@ Item {
 
             Text {
                 width: parent.width - 36
-                // 命中实例就报「版本 + 加载器」；没命中必须说清会走另存为，不能假装已经知道装哪
-                text: page.installTargetLabel.length > 0
-                      ? qsTr("将安装至「%1」").arg(page.installTargetLabel)
-                      : qsTr("没有找到匹配的实例，接下来由你选择保存位置")
-                color: page.installTargetLabel.length > 0 ? Theme.fg2 : Theme.fg3
+                text: page.modMatchBusy ? qsTr("正在核对所选实例…")
+                    : page.modMatchError.length > 0 ? page.modMatchError
+                    : page.modInstallTargets.length > 0 ? qsTr("找到 %1 个匹配实例，请选择安装目标。").arg(page.modInstallTargets.length)
+                    : qsTr("没有找到完整且匹配的实例，可以选择另存为。")
+                color: Theme.fg2
                 font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font.pixelSize: 12
                 wrapMode: Text.Wrap
             }
-
+            SSelect {
+                id: targetSelect
+                width: parent.width - 36
+                visible: page.modInstallTargets.length > 0
+                enabled: visible && !page.modMatchBusy
+                fallback: qsTr("选择实例")
+                items: page.modInstallTargets.map(function(t) { return page.targetLabel(t) })
+                currentIndex: -1
+                onActivated: (index) => { page.modInstallIndex = index }
+            }
+            Text {
+                width: parent.width - 36
+                visible: page.modInstallIndex >= 0 && page.modInstallIndex < page.modInstallTargets.length
+                text: visible ? qsTr("保存到 %1").arg(page.modInstallTargets[page.modInstallIndex].modsDir) : ""
+                color: Theme.fg3
+                font.family: Theme.fontFamily
+                font.pixelSize: 11
+                wrapMode: Text.WrapAnywhere
+            }
             Row {
                 spacing: 8
                 SButton {
@@ -1294,17 +1359,22 @@ Item {
                     height: 32
                     radius: 2
                     text: qsTr("取消")
-                    onClicked: {
-                        page.pendingModInstall = null
-                        modInstallPopup.close()
-                    }
+                    onClicked: page.cancelModInstall()
+                }
+                SButton {
+                    kind: 1
+                    height: 32
+                    radius: 2
+                    text: qsTr("另存为")
+                    enabled: !page.modMatchBusy
+                    onClicked: page.saveModAs()
                 }
                 SButton {
                     kind: 0
                     height: 32
                     radius: 2
                     text: qsTr("安装")
-                    enabled: page.pendingModInstall !== null && page.currentFile !== null
+                    enabled: !page.modMatchBusy && page.modInstallIndex >= 0 && page.modInstallIndex < page.modInstallTargets.length
                     onClicked: page.confirmModInstall()
                 }
             }
@@ -1577,9 +1647,9 @@ Item {
                     implicitHeight: 38
                     text: page.kind === "modpack" ? qsTr("安装整合包")
                           : page.reqCount > 0 ? qsTr("下载 %1 个文件").arg(page.reqCount + 1) : qsTr("下载")
-                    enabled: page.currentFile !== null && (page.kind !== "modpack" || (page.b && !page.b.modpackBusy))
+                    enabled: page.currentFile !== null && !page.modMatchBusy && (page.kind !== "modpack" || (page.b && !page.b.modpackBusy))
                     // MCQMH: Mod 先弹安装确认（说清装到哪个实例），其余类型保持原流程
-                    onClicked: page.kind === "mod" ? page.requestModInstall() : page.installAll()
+                    onClicked: page.kind === "mod" ? page.requestModInstall(true) : page.installAll()
                 }
                 SButton {
                     visible: page.kind === "modpack"
@@ -1846,8 +1916,8 @@ Item {
                     radius: Theme.rSm
                     text: qsTr("下载")
                     visible: page.versionsError.length === 0
-                    enabled: page.currentFile !== null
-                    onClicked: page.installLatest()
+                    enabled: page.currentFile !== null && !page.modMatchBusy
+                    onClicked: page.kind === "mod" ? page.requestModInstall(false) : page.installLatest()
                 }
                 // 重试：复用 loadVersions（会清空 versions/versionsError 并重新发起请求）
                 Rectangle {

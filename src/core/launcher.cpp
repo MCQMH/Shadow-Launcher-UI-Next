@@ -982,7 +982,7 @@ void Launcher::forceKill()
 // Private Helpers — Argument Building (from version JSON)
 // ============================================================
 
-static bool shouldIncludeLibrary(const QJsonObject& lib)
+bool Launcher::shouldIncludeLibrary(const QJsonObject& lib)
 {
     // Check library rules for platform filtering
     QJsonArray rules = lib[QStringLiteral("rules")].toArray();
@@ -1033,7 +1033,7 @@ static QString mavenNameToPath(const QString& mavenName)
     return result + QStringLiteral(".jar");
 }
 
-static QString resolveLibraryPath(const QJsonObject& lib, const QString& librariesDir)
+QString Launcher::resolveLibraryPath(const QJsonObject& lib, const QString& librariesDir)
 {
     // Try artifact path first
     QJsonObject downloads = lib[QStringLiteral("downloads")].toObject();
@@ -1179,9 +1179,9 @@ static QStringList buildClasspath(const QString& versionId, const QJsonObject& v
         QJsonArray libraries = currentJson[QStringLiteral("libraries")].toArray();
         for (const QJsonValue& libVal : libraries) {
             QJsonObject lib = libVal.toObject();
-            if (!shouldIncludeLibrary(lib)) continue;
+            if (!Launcher::shouldIncludeLibrary(lib)) continue;
 
-            QString libPath = resolveLibraryPath(lib, libsDir);
+            QString libPath = Launcher::resolveLibraryPath(lib, libsDir);
             if (!libPath.isEmpty() && QFileInfo::exists(libPath)) {
                 // Skip JARs whose group:artifact is on the module path (NeoForge -p flag)
                 QString relativePath = libPath.mid(libsDir.length() + 1);

@@ -18,17 +18,13 @@ Item {
     property Window hostWindow: null
     /// 主菜单点击（StageShell 据此切换内容区页面）；传的是 key，不是文案
     signal navActivated(string key)
-    // MCQMH: 是否给宽度变化加动画（全屏页收起侧栏时由外部置 false）
-    property bool foldAnimate: true
     // MCQMH: 折叠/展开请求（点顶部品牌区触发，状态由 StageShell 持有）
     signal foldToggled()
 
     implicitWidth: narrow ? Theme.sideWNarrow : Theme.sideW
-    // MCQMH: 折叠/展开时宽度平滑过渡；全屏页把侧栏收成 0 的切换由 StageShell 关掉动画
-    Behavior on width {
-        enabled: root.foldAnimate
-        NumberAnimation { duration: Theme.durSlow; easing.type: Theme.easeEnter }
-    }
+    // 子项布局跟随实际宽度变化，图标与文字在同一段过渡中插值。
+    readonly property real foldProgress: Math.max(0, Math.min(1,
+        (Theme.sideW - width) / (Theme.sideW - Theme.sideWNarrow)))
     clip: true
 
     // ── 选中滑块（动效系统 P1）──
@@ -44,7 +40,7 @@ Item {
         root._geom = m
     }
     readonly property var selGeom: root._geom[root.currentKey] || null
-    readonly property int rowInset: root.narrow ? 8 : 12
+    readonly property real rowInset: 12 - 4 * root.foldProgress
 
     // MCQMH: 图标轨道态的悬停提示（tooltip）状态：文案 + 窗口内容层坐标
     property string tipLabel: ""
@@ -78,8 +74,10 @@ Item {
     readonly property var mainItems: [
         { key: "launch",      ic: "play",     label: qsTr("启动"),     group: "main" },
         { key: "download",    ic: "download", label: qsTr("下载"),     group: "main" },
+        { key: "progress",    ic: "list",     label: qsTr("下载进度"), group: "main" },
         { key: "multiplayer", ic: "globe",    label: qsTr("联机"),     group: "main" },
-        { key: "settings",    ic: "settings", label: qsTr("设置"),     group: "main" }
+        { key: "settings",    ic: "settings", label: qsTr("设置"),     group: "main" },
+        { key: "experimental", ic: "flask-conical", label: qsTr("实验性功能"), group: "main" }
     ]
     // MCQMH: 隐藏赞助入口（设置→关于里可切换，见 SettingsBackend.sponsorHidden）
     property bool hideSponsor: false
@@ -87,7 +85,6 @@ Item {
     property bool hideHelp: false
     readonly property var subItems: {
         var all = [
-            { key: "progress", ic: "list",      label: qsTr("下载进度"), group: "sub" },
             { key: "help",     ic: "book-open", label: qsTr("帮助文档"), group: "sub" },
             { key: "sponsor",  ic: "heart",     label: qsTr("赞助"),     group: "sub" },
         ]
@@ -149,8 +146,8 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.leftMargin: root.narrow ? 8 : 12
-        anchors.rightMargin: root.narrow ? 8 : 12
+        anchors.leftMargin: root.rowInset
+        anchors.rightMargin: root.rowInset
         anchors.topMargin: 16
         anchors.bottomMargin: 12
         spacing: 1
@@ -165,11 +162,12 @@ Item {
             // MCQMH: 折叠态显示启动器自己的图标（resources/app.ico 同源的那张），不再用通用立方体图标
             Image {
                 id: brandIcon
-                visible: root.narrow
+                visible: opacity > 0
+                opacity: root.foldProgress
                 source: "qrc:/ui/app-icon.png"
                 sourceSize.width: 44
                 sourceSize.height: 44
-                width: root.narrow ? 22 : 0
+                width: 22
                 height: width
                 fillMode: Image.PreserveAspectFit
                 smooth: true
@@ -178,7 +176,8 @@ Item {
 
             Text {
                 id: brandWord
-                visible: !root.narrow
+                visible: opacity > 0
+                opacity: 1 - root.foldProgress
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 // 品牌名，不翻译（不加 qsTr 是有意的）
@@ -213,7 +212,7 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 1
             color: Theme.line
-            visible: !root.narrow
+            opacity: 1 - root.foldProgress
         }
         Item { Layout.preferredHeight: 12 }
 
@@ -222,7 +221,8 @@ Item {
         Item { Layout.fillHeight: true }
 
         Text {
-            visible: !root.narrow
+            opacity: 1 - root.foldProgress
+            visible: opacity > 0
             // appVersion 已是可直接显示的完整串（含 v 前缀，见 src/version.h），此处禁止再做任何拼接装饰
             text: ((typeof backend !== "undefined" && backend) ? backend.appVersion : "")
             color: Theme.line3
@@ -239,7 +239,7 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: 38
             readonly property bool isMain: modelData.group === "main"
-            // 子项（下载进度等）也能被高亮：选中态就是"当前导航项"
+            // 选中态跟随当前主导航项。
             readonly property bool sel: root.currentKey === modelData.key
             readonly property bool attention: modelData.key === "progress" && root.progressNeedsAttention
             Accessible.name: modelData.label
@@ -260,9 +260,9 @@ Item {
             // MCQMH: 行内布局改成锚点直排 —— RowLayout 下图标 HCenter 不生效（格子就 17 宽），折叠态会贴左
             Item {
                 anchors.fill: parent
-                anchors.leftMargin: root.narrow ? 0 : 10
+                anchors.leftMargin: 10 * (1 - root.foldProgress)
                 // 上游（PR #36）给行内留了右边距，展开态文字/徽标贴右不会顶到边缘
-                anchors.rightMargin: root.narrow ? 0 : 8
+                anchors.rightMargin: 8 * (1 - root.foldProgress)
                 SIcon {
                     id: navIcon
                     name: modelData.ic
@@ -270,7 +270,7 @@ Item {
                     color: row.sel ? Theme.fg : Theme.fg2
                     anchors.verticalCenter: parent.verticalCenter
                     // 折叠态在整行里居中；展开态贴左
-                    x: root.narrow ? (parent.width - width) / 2 : 0
+                    x: Math.max(0, (parent.width - width) / 2) * root.foldProgress
                     // 上游（PR #36）加的换色动画
                     Behavior on color { ColorAnimation { duration: Theme.durBase } }
                     // 选中瞬间轻微弹一下（过冲缓动），提示"落到这一项了"
@@ -278,9 +278,12 @@ Item {
                     Behavior on scale { NumberAnimation { duration: Theme.durBase; easing.type: Theme.easePop } }
                 }
                 Text {
-                    visible: !root.narrow
+                    visible: opacity > 0
+                    opacity: 1 - root.foldProgress
                     anchors.left: navIcon.right
                     anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: row.attention ? attentionChip.width + 5 : 0
                     anchors.verticalCenter: parent.verticalCenter
                     text: modelData.label
                     Layout.fillWidth: true
@@ -295,7 +298,8 @@ Item {
                 // 上游（PR #36）：整合包待选择的「待选择」徽标 —— 这里改成锚点直排（本行是 Item 不是 RowLayout）
                 Rectangle {
                     id: attentionChip
-                    visible: row.attention && !root.narrow
+                    visible: row.attention && opacity > 0
+                    opacity: 1 - root.foldProgress
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     implicitWidth: attentionLabel.implicitWidth + 12
@@ -320,8 +324,7 @@ Item {
                 anchors.margins: 5
                 width: 7; height: 7; radius: 4
                 color: Theme.accent
-                opacity: row.attention && root.narrow ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: Theme.durBase } }
+                opacity: row.attention ? root.foldProgress : 0
             }
             MouseArea {
                 id: rowHover
@@ -334,8 +337,7 @@ Item {
                     else root.hideTip()
                 }
                 onClicked: {
-                    // 主项才改高亮；子项也要发信号，否则「下载进度」这类子项完全点不动
-                    // 只对主项记录：子项（下载进度等）不参与"上一项"还原
+                    // 主项记录返回位置，帮助与赞助等外部入口保持当前选中项。
                     if (row.isMain) {
                         root.previousKey = root.currentKey
                         root.currentKey = modelData.key
