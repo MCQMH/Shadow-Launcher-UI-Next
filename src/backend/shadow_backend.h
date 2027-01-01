@@ -94,7 +94,6 @@ class ShadowBackend : public QObject {
     Q_PROPERTY(bool javaReady READ javaInstalled NOTIFY javaPathChanged)
     Q_PROPERTY(int minMemoryMb READ minMemoryMb NOTIFY memorySettingsChanged)
     Q_PROPERTY(int maxMemoryMb READ maxMemoryMb NOTIFY memorySettingsChanged)
-    Q_PROPERTY(bool isolationEnabled READ isolationEnabled NOTIFY isolationChanged)
     Q_PROPERTY(bool embeddedLoginEnabled READ embeddedLoginEnabled WRITE setEmbeddedLoginEnabled NOTIFY embeddedLoginChanged)
     Q_PROPERTY(QVariantList availableJavaList READ availableJavaList NOTIFY javaPathChanged)
 
@@ -285,7 +284,6 @@ public:
     bool javaInstalled() const;
     int minMemoryMb() const;
     int maxMemoryMb() const;
-    bool isolationEnabled() const;
     int fileDownloadSource() const;
     void setFileDownloadSource(int v);
     int listDownloadSource() const;
@@ -508,7 +506,6 @@ public:
     Q_INVOKABLE QVariantMap getMemoryStatus();
     Q_INVOKABLE void setMinMemory(int mb);
     Q_INVOKABLE void setMaxMemory(int mb);
-    Q_INVOKABLE void setIsolationEnabled(bool enabled);
     Q_INVOKABLE QString getVersionGameDir(const QString& versionId) const;
     Q_INVOKABLE void migrateVersionToIsolated(const QString& versionId);
     Q_INVOKABLE bool openGameDir(const QString& versionId = {});
@@ -691,7 +688,8 @@ public:
     Q_INVOKABLE void setVersionMemoryManualMB(const QString& versionId, int mb);
     int resolvedMemoryMB(const QString& versionId);
 
-    // Per-version Java/launch overrides (0=follow global, 1=custom)
+    // Java: 0/旧 1 = 优先版本内，2 = 指定路径，3 = 跟随全局
+    Q_INVOKABLE QVariantMap versionJavaOptions(const QString& versionId);
     Q_INVOKABLE int versionJavaMode(const QString& versionId) const;
     Q_INVOKABLE void setVersionJavaMode(const QString& versionId, int mode);
     Q_INVOKABLE int versionJvmArgsMode(const QString& versionId) const;
@@ -824,7 +822,6 @@ signals:
     void launchBlocked(const QString& reason);
     void generalSettingsChanged();
     void downloadSettingsChanged();
-    void isolationChanged();
     void embeddedLoginChanged();
     void versionListReady();
     // 手动刷新版本列表的结果（QML 收尾提示用）：ok=是否成功，message=失败原因，count=版本数
@@ -1074,7 +1071,6 @@ private:
     QObject* m_modUpdates = nullptr;
     MinecraftFolderBackend* m_mcFolder = nullptr;
 
-    bool m_isolationEnabled = true;
     int m_lastLoginMode = 1;
     // versionId -> 上次真正起进程的 epoch 毫秒（dataDir/last-played.json）
     QHash<QString, qint64> m_lastPlayed;

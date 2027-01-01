@@ -9,7 +9,7 @@
 //   → 生成/核对 version.json → 注册版本列表 → 完成信号
 //
 // 失败/取消：回滚已生成文件与目录（含覆盖文件备份恢复），不留垃圾残留。
-// 路径策略：动态读取版本隔离开关（VersionIsolation::getVersionGameDir），
+// 路径策略：按版本解析隔离目录（VersionIsolation::getVersionGameDir），
 //   隔离开启 → versions/{name}/game 私有目录；关闭 → 公共游戏根目录。
 //   全程禁止硬编码路径。
 

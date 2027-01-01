@@ -2,6 +2,7 @@
 // Copyright (C) 2025-2026 影 / Shadow / xiaole1173
 
 #include "modpack_install_task.h"
+#include "../version_java.h"
 
 #include <QDir>
 #include <QFile>
@@ -288,10 +289,8 @@ void ModpackInstallTask::runParse()
             }
             if (m_iso) {
                 m_resourceDir = m_iso->getVersionGameDir(m_targetName);
-                if (m_resourceDir.isEmpty()) m_resourceDir = m_gameDir;
-            } else {
-                m_resourceDir = m_gameDir;
             }
+            if (m_resourceDir.isEmpty()) m_resourceDir = m_versionDir;
             QDir().mkpath(m_resourceDir);
             onParsed(true, error);
         }, Qt::QueuedConnection);
@@ -318,12 +317,12 @@ void ModpackInstallTask::onParsed(bool ok, const QString& error)
         emit logLine(tr("注意：%1").arg(m_meta.summary));
     emit logLine(tr("目标版本目录: %1").arg(m_versionDir));
     emit logLine(tr("资源写入目录（版本隔离%1）: %2")
-        .arg(m_iso && m_iso->isEnabled() ? tr("开启") : tr("关闭"), m_resourceDir));
+        .arg(m_iso && m_iso->isVersionIsolated(m_targetName) ? tr("开启") : tr("关闭"), m_resourceDir));
 
     // 纯原版 + 本机已装该 vanilla：复制路径会把源版本目录（含可能的 game/）整体复制到目标。
     // 此时目标 game/ 的存在性取决于源目录结构——预判并重定向资源目录，
     // 避免「mods 写在版本根目录、启动器却读 game/」的结构错位。
-    if (m_meta.loaderType.isEmpty() && m_iso && m_iso->isEnabled()
+    if (m_meta.loaderType.isEmpty() && m_iso && m_iso->isVersionIsolated(m_targetName)
         && m_vb && m_vb->versionManager()
         && m_vb->versionManager()->isInstalled(m_meta.mcVersion)) {
         const QString src = m_vb->versionManager()->getVersionPath(m_meta.mcVersion);
@@ -359,26 +358,6 @@ void ModpackInstallTask::onParsed(bool ok, const QString& error)
 
 // ── 解压 overrides（工作线程）──
 
-// 跨卷搬运兜底：QDir::rename 失败时递归复制
-static bool copyDirRecursiveImpl(const QString& src, const QString& dst)
-{
-    const QDir d(src);
-    if (!d.exists()) return false;
-    if (!QDir().mkpath(dst)) return false;
-    const auto files = d.entryList(QDir::Files | QDir::Hidden, QDir::Name);
-    for (const auto& fn : files) {
-        const QString to = dst + QLatin1Char('/') + fn;
-        QFile::remove(to);
-        if (!QFile::copy(d.filePath(fn), to)) return false;
-    }
-    const auto subs = d.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-    for (const auto& sd : subs) {
-        if (!copyDirRecursiveImpl(d.filePath(sd), dst + QLatin1Char('/') + sd))
-            return false;
-    }
-    return true;
-}
-
 void ModpackInstallTask::runExtract()
 {
     setStep(tr("解压整合包资源"));
@@ -399,7 +378,7 @@ void ModpackInstallTask::runExtract()
         return;
     }
 
-    QtConcurrent::run([this, dirs, resourceDir, epoch]() {
+    QtConcurrent::run([this, dirs, resourceDir, versionDir = m_versionDir, epoch]() {
         ZipArchive zip;
         int totalExtracted = 0;
         bool fatal = false;
@@ -428,6 +407,12 @@ void ModpackInstallTask::runExtract()
                         } else {
                             registerCreatedFile(destPath);
                         }
+                    },
+                    [resourceDir, versionDir](const QString& relative) {
+                        // 包内 Java 只属于目标版本（兼容外部目录的原布局）。
+                        const auto slash = relative.indexOf(QLatin1Char('/'));
+                        const bool javaDir = slash > 0 && VersionJava::isRuntimeFolder(relative.left(slash));
+                        return javaDir ? versionDir : resourceDir;
                     });
                 if (n == -1) {
                     fatal = true;
@@ -455,47 +440,12 @@ void ModpackInstallTask::runExtract()
             }
         }
 
-        // ── 整合包自带的 Java 运行时：overrides/java/<dir> → <启动器>/java_cache/<dir> ──
-        // 不搬的话它只会躺在实例目录里，启动器永远扫不到 = 打了也无用。
-        QString javaNote;
-        if (!fatal && !m_cancel) {
-            const QString javaSrc = resourceDir + QStringLiteral("/java");
-            const QDir javaDir(javaSrc);
-            if (javaDir.exists()) {
-                const QString cacheRoot = QCoreApplication::applicationDirPath()
-                    + QStringLiteral("/java_cache");
-                QDir().mkpath(cacheRoot);
-                const auto subs = javaDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-                QStringList installed;
-                for (const auto& sub : subs) {
-                    const QString src = javaDir.filePath(sub);
-                    const bool hasExe = QFileInfo::exists(src + QStringLiteral("/bin/javaw.exe"))
-                        || QFileInfo::exists(src + QStringLiteral("/bin/java.exe"));
-                    if (!hasExe) continue;   // 不是能跑的 JRE，留着占地方没意义
-                    const QString dst = cacheRoot + QLatin1Char('/') + sub;
-                    if (QDir(dst).exists()) { installed << (sub + QStringLiteral("（已存在，跳过）")); continue; }
-                    bool moved = QDir().rename(src, dst);
-                    if (!moved) {
-                        // 跨卷 rename 会失败 → 退化为递归复制后删除
-                        moved = copyDirRecursiveImpl(src, dst);
-                        if (moved) QDir(src).removeRecursively();
-                    }
-                    if (moved) installed << sub;
-                }
-                if (!installed.isEmpty())
-                    javaNote = tr("已安装整合包自带的 Java：%1").arg(installed.join(QStringLiteral("、")));
-                // 只剩标记文件或空壳时一并清掉，别让实例里留个 java/ 目录
-                QDir(javaSrc).removeRecursively();
-            }
-        }
-
-        QMetaObject::invokeMethod(this, [this, fatal, fatalError, totalExtracted, javaNote, epoch]() {
+        QMetaObject::invokeMethod(this, [this, fatal, fatalError, totalExtracted, epoch]() {
             if (epoch != m_epoch) return;   // 旧任务迟到回调
             if (fatal) {
                 fail(fatalError);
                 return;
             }
-            if (!javaNote.isEmpty()) emit logLine(javaNote);
             if (m_cancel) {
                 rollback();
                 finishCancelled();

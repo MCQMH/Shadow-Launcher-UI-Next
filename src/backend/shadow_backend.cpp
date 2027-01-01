@@ -47,6 +47,7 @@
 #include <QMutex>
 #include <QThread>
 #include <QtConcurrent>
+#include <QFutureWatcher>
 #include <QtCore/private/qzipreader_p.h>   // 读 jar 内 version.json（MC 版本的最终兜底）
 #include <QRegularExpression>
 #include <functional>
@@ -219,42 +220,41 @@ ShadowBackend::ShadowBackend(QObject* parent)
     // 需求解析：版本 JSON 链 + MC 版本推断（原 ShadowBackend::requiredJavaMajor）
     m_launch->setJavaMajorResolver(
         [this](const QString& versionId) { return requiredJavaMajor(versionId); });
-    // 匹配器：手动 Java 优先（满足版本区间），否则自动匹配；含 8 精确 / 17→max21 规则
-    m_launch->setJavaMatcher(
-        [this](int requiredMajor) {
-            if (requiredMajor <= 0) return QString();
-            // 版本归一化：Tuna 无 JRE 16（404 实测），Java 17 兼容 1.17
-            if (requiredMajor == 16) requiredMajor = 17;
-            // 兼容上限：老版本 Forge/Mixin 不支持太新的 Java 类格式
-            int maxMajor = 0;
-            if (requiredMajor == 17) maxMajor = 21;
-            const QString manualJava = m_settings->javaPath();
-            if (!manualJava.isEmpty() && QFileInfo::exists(manualJava)) {
-                const int manualMajor = m_settings->javaMajor();
-                // Java 8 精确匹配（Java 9+ 模块问题，pre-1.13 LaunchWrapper 必崩）
-                if (requiredMajor == 8 && manualMajor == 8)
-                    return manualJava;
-                if (requiredMajor != 8 && manualMajor >= requiredMajor
-                    && (maxMajor <= 0 || manualMajor <= maxMajor))
-                    return manualJava;
-            }
-            const QString matched = m_settings->findJavaForVersion(requiredMajor, maxMajor);
-            if (!matched.isEmpty())
-                emit logMessage(tr("[完成] 已自动匹配 Java %1: %2").arg(requiredMajor).arg(matched));
-            return matched;
-        });
-    // 列表刷新器：扫描 + 等 javaScanFinished（SingleShot 连接）→ onDone；不弹 toast
-    m_launch->setJavaRefresher(
-        [this](std::function<void()> onDone) {
-            auto* conn = new QMetaObject::Connection;
-            *conn = connect(m_settings, &SettingsBackend::javaScanFinished, this,
-                [this, conn, onDone]() {
-                    disconnect(*conn);
-                    delete conn;
-                    if (onDone) onDone();
-                });
+    m_launch->setJavaMatcher([this](int required) {
+        return m_settings->globalJavaForLaunch(required);
+    });
+    m_launch->setJavaRefresher([this](const QString& id, std::shared_ptr<std::atomic_bool> cancelled,
+                                      LaunchBackend::JavaRefreshDone done) {
+        const int required = requiredJavaMajor(id);
+        const auto plan = m_settings->versionJavaPlan(id, required);
+        const auto refreshGlobal = [this, done, cancelled](const QString& reason) {
+            if (cancelled->load()) return;
+            connect(m_settings, &SettingsBackend::javaScanFinished, this,
+                    [done, reason, cancelled]() {
+                        if (!cancelled->load()) done({}, reason);
+                    }, Qt::SingleShotConnection);
             m_settings->scanJavaInstallations();
+        };
+        if (plan.preferred.isEmpty()) {
+            refreshGlobal(plan.followGlobal ? plan.reason : tr("%1，回退到全局设置").arg(plan.reason));
+            return;
+        }
+        // 只在用户启动时运行版本里的 -version；探测失败不阻断原来的全局匹配和自动安装。
+        using Result = QPair<QString, QString>;
+        auto* watcher = new QFutureWatcher<Result>(this);
+        connect(watcher, &QFutureWatcher<Result>::finished, this, [watcher, done, refreshGlobal, cancelled, reason = plan.reason]() {
+            const auto [path, failure] = watcher->result();
+            watcher->deleteLater();
+            if (cancelled->load()) return;
+            if (path.isEmpty()) refreshGlobal(tr("%1，回退到全局设置").arg(failure));
+            else done(path, reason);
         });
+        watcher->setFuture(QtConcurrent::run([paths = plan.preferred, required, cancelled]() {
+            QString failure;
+            const QString path = SettingsBackend::probeVersionJava(paths, required, &failure, cancelled.get());
+            return Result(path, failure);
+        }));
+    });
 
     // ── Java 一键安装完成后：自动刷新两处 Java 状态 ──
     // 1) SettingsBackend 重新扫描系统 Java（设置-Java 列表更新）
@@ -371,8 +371,6 @@ ShadowBackend::ShadowBackend(QObject* parent)
             this, &ShadowBackend::onApplyForeignFolder);
     connect(m_mcFolder, &MinecraftFolderBackend::revertRequested,
             this, &ShadowBackend::onRevertForeignFolder);
-    connect(m_mcFolder, &MinecraftFolderBackend::foreignChanged,
-            this, &ShadowBackend::isolationChanged);  // 外部形态变化 → UI 隔离开关刷新
 
     syncPlayerName();
     bp("IconCache");
@@ -518,8 +516,6 @@ ShadowBackend::ShadowBackend(QObject* parent)
             this, &ShadowBackend::memorySettingsChanged);
     connect(m_settings, &SettingsBackend::generalSettingsChanged,
             this, &ShadowBackend::generalSettingsChanged);
-    connect(m_settings, &SettingsBackend::isolationChanged,
-            this, &ShadowBackend::isolationChanged);
     connect(m_settings, &SettingsBackend::embeddedLoginChanged,
             this, &ShadowBackend::embeddedLoginChanged);
     connect(m_settings, &SettingsBackend::customBgChanged,
@@ -1320,13 +1316,6 @@ int ShadowBackend::recommendMemoryForVersion(const QString& versionId)
     return m_launch->getAutoMemoryForVersion(versionId);
 }
 
-
-bool ShadowBackend::isolationEnabled() const {
-    // 外部 .minecraft 目录：报告实际解析形态（版本隔离→true，共享/混合→false）
-    if (m_mcFolder && m_mcFolder->isForeignActive())
-        return m_mcFolder->effectiveIsolation();
-    return m_isolationEnabled;
-}
 
 int ShadowBackend::fileDownloadSource() const { return m_settings->fileDownloadSource(); }
 void ShadowBackend::setFileDownloadSource(int v) { m_settings->setFileDownloadSource(v); emit downloadSettingsChanged(); }
@@ -2536,17 +2525,6 @@ void ShadowBackend::setMaxMemory(int mb) {
     m_settings->setMaxMemory(mb);
 }
 
-void ShadowBackend::setIsolationEnabled(bool enabled) {
-    // 外部目录：版本隔离状态由原布局决定，不允许切换（避免破坏导入目录）
-    if (m_mcFolder && m_mcFolder->isForeignActive()) {
-        emit logMessage(tr("外部 .minecraft 遵循原布局，不可切换版本隔离"));
-        emit isolationChanged();
-        return;
-    }
-    m_isolationEnabled = enabled;
-    m_settings->setIsolationEnabled(enabled);
-}
-
 QString ShadowBackend::getVersionGameDir(const QString& versionId) const {
     return m_settings->getVersionGameDir(versionId);
 }
@@ -2582,7 +2560,6 @@ void ShadowBackend::onApplyForeignFolder(const QString& root, int layout)
         qobject_cast<ModpackImporter*>(m_modpackImporter)->setGameDir(root);
 
     emit gameDirChanged();
-    emit isolationChanged();
     emit logMessage(tr("已切换到外部 .minecraft: %1").arg(root));
 }
 
@@ -2591,7 +2568,7 @@ void ShadowBackend::onRevertForeignFolder()
     const QString defaultDir = QCoreApplication::applicationDirPath()
                                + QStringLiteral("/.minecraft");
 
-    // 回到传统行为（由版本隔离开关控制，默认隔离）
+    // 回到启动器自有目录（始终隔离）
     m_settings->isolation()->setFolderLayout(MinecraftLayout::Unknown);
 
     m_app->setGameDir(defaultDir);
@@ -2606,7 +2583,6 @@ void ShadowBackend::onRevertForeignFolder()
         qobject_cast<ModpackImporter*>(m_modpackImporter)->setGameDir(defaultDir);
 
     emit gameDirChanged();
-    emit isolationChanged();
     emit logMessage(tr("已恢复默认游戏目录: %1").arg(defaultDir));
 }
 
@@ -2748,23 +2724,9 @@ QString ShadowBackend::exportLaunchScript(const QString& versionId, const QStrin
                                           int maxMemoryMB, const QString& jvmArgs,
                                           const QString& gameArgs, bool highPerfGpu) {
     if (!m_launch) return {};
-    // 对齐启动流程：Java 按版本需求匹配（不能直接用全局 javaPath——26.2-forge 需要
-    // Java 25，全局 Java 17 会导致 UnsupportedClassVersionError class file 69.0）
-    QString resolvedJava = javaPath;
-    if (m_settings) {
-        const int requiredMajor = requiredJavaMajor(versionId);
-        int maxMajor = 0;
-        if (requiredMajor == 17) maxMajor = 21;
-        const QString manualJava = m_settings->javaPath();
-        if (!manualJava.isEmpty() && QFileInfo::exists(manualJava)
-            && m_settings->javaMajor() >= requiredMajor
-            && (maxMajor <= 0 || m_settings->javaMajor() <= maxMajor)) {
-            resolvedJava = manualJava;
-        } else {
-            const QString matched = m_settings->findJavaForVersion(requiredMajor, maxMajor);
-            if (!matched.isEmpty()) resolvedJava = matched;
-        }
-    }
+    // 导出只解析路径，不执行包内程序。
+    Q_UNUSED(javaPath)
+    const QString resolvedJava = versionJavaOptions(versionId).value(QStringLiteral("effective")).toString();
     if (resolvedJava.isEmpty()) return QString();
     // 对齐启动流程：按登录方式注入账号信息（0=正版 1=离线 2=外置）
     // 2026-08-10 修：原实现只看 m_account->isOnline()，外置登录时导出的是无关的
@@ -3527,10 +3489,11 @@ int ShadowBackend::requiredJavaMajor(const QString& versionId)
     QString currentId = versionId;
     QStringList seen;
 
-    while (!currentId.isEmpty() && !seen.contains(currentId)) {
+    while (VersionBackend::isValidVersionName(currentId) && !seen.contains(currentId)) {
         seen.append(currentId);
-        QString jsonPath = gameDir + QStringLiteral("/versions/") + currentId
-                         + QStringLiteral("/") + currentId + QStringLiteral(".json");
+        const QString dir = gameDir + QStringLiteral("/versions/") + currentId;
+        const QString jsonPath = VersionBackend::findVersionJson(dir, currentId);
+        if (jsonPath.isEmpty()) break;
         QFile f(jsonPath);
         if (!f.open(QIODevice::ReadOnly)) break;
 
@@ -3560,9 +3523,10 @@ int ShadowBackend::requiredJavaMajor(const QString& versionId)
     QString mcVer;
     // Strip loader suffix: "X.Y.Z-forge-..." → "X.Y.Z"
     static QRegularExpression mcVerRe(QStringLiteral("^(\\d+\\.\\d+(?:\\.\\d+)?)"));
-    QRegularExpressionMatch match = mcVerRe.match(versionId);
-    if (match.hasMatch()) {
-        mcVer = match.captured(1);
+    // 自定义整合包名可能不含 MC 版本，优先看继承链最底层的原版 ID。
+    for (auto it = seen.crbegin(); it != seen.crend(); ++it) {
+        mcVer = mcVerRe.match(*it).captured(1);
+        if (!mcVer.isEmpty()) break;
     }
     
     int javaMajor = inferJavaByMcVersion(mcVer);
@@ -3665,6 +3629,22 @@ void ShadowBackend::setVersionMemoryManualMB(const QString& versionId, int mb) {
 }
 
 // ── Per-version Java/launch overrides ──
+
+QVariantMap ShadowBackend::versionJavaOptions(const QString& versionId)
+{
+    if (!VersionBackend::isValidVersionName(versionId)) return {};
+    const int required = requiredJavaMajor(versionId);
+    const auto plan = m_settings->versionJavaPlan(versionId, required);
+    const QString effective = plan.preferred.isEmpty()
+        ? m_settings->globalJavaForLaunch(required) : plan.preferred.first();
+    return {
+        {QStringLiteral("required"), required}, {QStringLiteral("choices"), plan.choices},
+        {QStringLiteral("selected"), plan.selected}, {QStringLiteral("global"), plan.followGlobal},
+        {QStringLiteral("fallback"), !plan.selected.isEmpty() && plan.preferred.isEmpty()},
+        {QStringLiteral("reason"), plan.reason},
+        {QStringLiteral("effective"), effective}
+    };
+}
 
 int ShadowBackend::versionJavaMode(const QString& versionId) const {
     return m_settings->versionJavaMode(versionId);
@@ -4294,16 +4274,10 @@ void ShadowBackend::openVerifyReport() {
 // ============================================================
 
 QVariantMap ShadowBackend::checkAll(const QString& versionId) {
-    // 多 Java（2026-12-03）：自动模式下 javaPath 是空的（= 启动时按版本需求匹配），
-    // 直接把空串喂给 checkJava 会报「Java executable not found」。
-    // 这里先按版本需求解析一次，与启动流程 / exportLaunchScript 的口径保持一致。
-    QString javaPath = m_settings->javaPath();
-    if (javaPath.isEmpty()) {
-        const int requiredMajor = requiredJavaMajor(versionId);
-        int maxMajor = 0;
-        if (requiredMajor == 17) maxMajor = 21;
-        javaPath = m_settings->findJavaForVersion(requiredMajor, maxMajor);
-    }
+    const int required = requiredJavaMajor(versionId);
+    const auto plan = m_settings->versionJavaPlan(versionId, required);
+    QString javaPath = SettingsBackend::probeVersionJava(plan.preferred, required);
+    if (javaPath.isEmpty()) javaPath = m_settings->globalJavaForLaunch(required);
     return m_check->checkAll(versionId, javaPath,
                              m_settings->maxMemoryMB(),
                              m_app->gameDir());

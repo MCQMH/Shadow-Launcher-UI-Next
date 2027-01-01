@@ -56,7 +56,8 @@ public:
     int extractPrefixTo(const QString& prefix, const QString& destDir,
                         const std::atomic<bool>* cancelFlag = nullptr,
                         const std::function<void(int, int)>& progress = nullptr,
-                        const std::function<void(const QString& destPath, bool existed)>& onBeforeWrite = nullptr);
+                        const std::function<void(const QString& destPath, bool existed)>& onBeforeWrite = nullptr,
+                        const std::function<QString(const QString& relative)>& rootForEntry = nullptr);
 
     // 列出 prefix 前缀下的文件条目（不含目录条目），供解析层判断 overrides 是否存在。
     QStringList listEntries(const QString& prefix = QString()) const;

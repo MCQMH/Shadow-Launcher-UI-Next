@@ -2,7 +2,7 @@
 // 版本设置 · 启动配置（定稿甲：单列块卡片）
 //
 // 一张卡 = 一个功能域：Java 环境 / JVM 参数 / 启动行为 / 游戏参数 / 命令。
-// 全部字段都是 SettingsBackend 的版本级接口，不臆造：mode 0 一律表示"跟随全局"。
+// Java 独立选择，不受 JVM / 游戏参数的配置模式影响。
 import QtQuick
 import ShadowLauncher.Next
 
@@ -19,7 +19,6 @@ Item {
     property int gameMode: 0
     property string jvmArgs: ""
     property string gameArgs: ""
-    property int javaMode: 0
     property int gcMode: 0
     property bool fullscreen: false
     property bool highPerfGpu: false
@@ -29,8 +28,11 @@ Item {
     property string winTitle: ""
     property string preCmd: ""
     property string postCmd: ""
-    property string javaVer: ""
-    property int javaMajor: 0
+    property var javaPlan: ({})
+    readonly property var javaChoices: (javaPlan.choices || []).filter(entry => entry.compatible)
+    readonly property var javaLabels: [qsTr("自动选择（优先版本内 Java）"), qsTr("跟随全局设置")]
+        .concat(javaChoices.map(entry => (entry.bundled ? qsTr("版本内") + " · " : "")
+            + "Java " + (entry.version || "") + "  " + entry.path))
 
     readonly property bool independent: pane.jvmMode === 1 || pane.gameMode === 1
 
@@ -43,18 +45,19 @@ Item {
         var dash = pane.versionId.indexOf("-")
         return dash > 0 ? pane.versionId.substring(0, dash) : ""
     }
-    // MC 版本 → 建议 Java 主版本（1.20.5+ 需要 21；1.18~1.20.4 用 17；1.17 用 16；更早用 8）
-    readonly property int suggestedMajor: {
-        var v = pane.mcVer.split(".")
-        if (v.length < 2) return 17
-        var maj = parseInt(v[1], 10)
-        var min = v.length > 2 ? parseInt(v[2], 10) : 0
-        if (isNaN(maj)) return 17
-        if (maj >= 21) return 21
-        if (maj === 20 && min >= 5) return 21
-        if (maj >= 18) return 17
-        if (maj === 17) return 16
-        return 8
+    function refreshJava() {
+        if (!pane.b || !pane.versionId) return
+        pane.javaPlan = pane.b.versionJavaOptions(pane.versionId)
+        const selected = pane.javaPlan.selected
+        const index = pane.javaChoices.findIndex(entry => entry.path === selected)
+        javaSelect.currentIndex = selected ? (index >= 0 ? index + 2 : -1)
+                                           : (pane.javaPlan.global ? 1 : 0)
+    }
+
+    function chooseJava(mode, path) {
+        if (!pane.s || pane.s.setVersionJavaChoice(pane.versionId, mode, path)) return
+        pane.refreshJava()
+        if (pane.toast) pane.toast.show(qsTr("指定的 Java 不可用"), -1, "error", true)
     }
 
     function load() {
@@ -64,7 +67,6 @@ Item {
         pane.gameMode = pane.s.versionGameArgsMode(vid)
         pane.jvmArgs = pane.s.versionJvmArgs(vid)
         pane.gameArgs = pane.s.versionGameArgs(vid)
-        pane.javaMode = pane.s.versionJavaMode(vid)
         pane.gcMode = pane.s.versionGcMode(vid)
         pane.fullscreen = pane.s.versionFullscreen(vid)
         pane.highPerfGpu = pane.s.versionHighPerfGpu(vid)
@@ -74,14 +76,14 @@ Item {
         pane.winTitle = pane.s.versionWindowTitle(vid)
         pane.preCmd = pane.s.versionPreLaunchCommand(vid)
         pane.postCmd = pane.s.versionPostExitCommand(vid)
-        pane.javaVer = pane.s.javaVersion || ""
-        pane.javaMajor = pane.s.javaMajor || 0
+        pane.refreshJava()
     }
 
     // 首次载入时 load() 会把设置恢复进来：这一下不播高度动画，否则进入「启动配置」分区会看到
     // 「JVM 参数 / 游戏参数」卡从 0 长出来、下面几张卡整体下移。首帧之后才打开动画，
     // 用户自己切「独立配置 / 跟随全局」时才有 180ms 的展开收起。
     property bool laidOut: false
+    onVersionIdChanged: if (pane.laidOut) pane.load()
     Component.onCompleted: {
         pane.load()
         Qt.callLater(function() { pane.laidOut = true })
@@ -91,6 +93,13 @@ Item {
         target: pane.b
         ignoreUnknownSignals: true
         function onVersionLaunchSettingsChanged(vid) { if (vid === pane.versionId) pane.load() }
+    }
+
+    Connections {
+        target: pane.s
+        function onGameDirChanged() { pane.refreshJava() }
+        function onJavaPathChanged() { pane.refreshJava() }
+        function onVersionJavaChanged(vid) { if (vid === pane.versionId) pane.refreshJava() }
     }
 
     function switchMode(idx) {
@@ -147,34 +156,45 @@ Item {
                     width: parent.width
                     label: qsTr("选择")
                     SSelect {
+                        id: javaSelect
+                        objectName: "versionJavaSelect"
                         anchors.left: parent.left
+                        anchors.right: browseJava.left
+                        anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 220
-                        items: [qsTr("自动选择"), qsTr("版本目录内 Java"), qsTr("手动指定")]
-                        currentIndex: pane.javaMode
+                        items: pane.javaLabels
+                        fallback: pane.javaPlan.reason || qsTr("指定的 Java 不可用")
                         onActivated: (i) => {
                             if (!pane.s) return
-                            pane.s.setVersionJavaMode(pane.versionId, i)
-                            pane.javaMode = i
+                            const path = i >= 2 ? pane.javaChoices[i - 2].path : ""
+                            pane.chooseJava(i === 0 ? 0 : i === 1 ? 3 : 2, path)
+                        }
+                    }
+                    SButton {
+                        id: browseJava
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        kind: 1
+                        height: 32
+                        radius: 2
+                        text: qsTr("浏览")
+                        onClicked: {
+                            if (!pane.s) return
+                            const path = pane.s.browseVersionJava()
+                            if (path) pane.chooseJava(2, path)
                         }
                     }
                 }
                 SRow {
                     width: parent.width
-                    label: qsTr("全局 Java")
-                    Text {
+                    label: pane.javaPlan.fallback ? qsTr("已回退") : qsTr("启动 Java")
+                    SElidedText {
                         anchors.left: parent.left
+                        anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        text: {
-                            // javaVer 为空 = 自动选择（不是「没装 Java」）：多 Java 之后这是常态，
-                            // 标成 warn 会让人误以为环境坏了（2026-12-03）。
-                            if (pane.javaVer.length === 0) return qsTr("自动选择（启动时按版本匹配）")
-                            return pane.javaMajor > 0
-                                   ? qsTr("%1（Java %2）").arg(pane.javaVer).arg(pane.javaMajor)
-                                   : pane.javaVer
-                        }
-                        color: pane.javaVer.length > 0 ? Theme.fg : Theme.fg2
-                        font.family: Theme.fontFamily
+                        fullText: pane.javaPlan.effective || qsTr("自动选择（启动时按版本匹配）")
+                        elide: Text.ElideMiddle
+                        color: pane.javaPlan.fallback ? Theme.warn : Theme.fg2
                         font.pixelSize: 12
                     }
                 }
@@ -182,23 +202,14 @@ Item {
                     width: parent.width
                     label: qsTr("建议")
                     divider: false
-                    Text {
+                    SElidedText {
                         anchors.left: parent.left
+                        anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        text: "Java " + pane.suggestedMajor + "+"
+                        fullText: "Java " + (pane.javaPlan.required || "—")
+                                  + (pane.mcVer ? "     " + qsTr("游戏 %1").arg(pane.mcVer) : "")
                         color: Theme.fg
-                        font.family: Theme.fontFamily
                         font.pixelSize: 12
-                    }
-                    Text {
-                        anchors.left: parent.left
-                        anchors.leftMargin: 88
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: pane.mcVer.length > 0
-                        text: qsTr("游戏 %1").arg(pane.mcVer)
-                        color: Theme.fg3
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
                     }
                 }
             }

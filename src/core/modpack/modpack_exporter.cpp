@@ -969,8 +969,7 @@ void ModpackExporter::exportVersion(const QString& versionId, const QString& dis
 
         // ── 3b. IncludeJava：把便携 Java 打进包，并保证导入端能真用上 ──
         // 生效链路：导出 overrides/java/<major>/bin/java.exe（+ .shadow-java.json 标记）
-        //           → 导入端把它搬到 <启动器>/java_cache/<major>
-        //           → settings 的 findAllJava 会扫 java_cache，用户在下拉里能直接选。
+        //           → 导入端保留在目标版本目录，由该版本的启动配置优先匹配。
         // 严格性：只打包「主版本精确匹配 且 bin/java(.w).exe 存在」的运行时。
         //          旧实现「无精确匹配就取第一个」会把 Java 8 塞进要 Java 21 的包，
         //          导入后跑不起来 —— 那比不打包更糟。

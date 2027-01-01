@@ -7,6 +7,8 @@
 #include <QVariantMap>
 #include <QList>
 #include <QtConcurrent>
+#include <atomic>
+#include <memory>
 #include "core/step_pipeline.h"
 
 namespace ShadowLauncher {
@@ -151,10 +153,10 @@ public:
     /// 返回匹配路径；空 = 未找到（此时由状态机决定自动安装）。
     using JavaMatcherFn = std::function<QString(int requiredMajor)>;
     void setJavaMatcher(JavaMatcherFn fn) { m_javaMatcher = std::move(fn); }
-    /// 注入 Java 列表刷新器（ShadowBackend 提供）：刷新已安装 Java 列表（异步），
-    /// 完成后调用 onDone。启动 Step 1 先刷新再匹配，保证检测基于最新列表
-    /// （启动器开着时删除 Java 也能感知；刷新不弹 toast）。
-    using JavaRefreshFn = std::function<void(std::function<void()> onDone)>;
+    /// 异步验证版本 Java。无可用项时刷新全局列表，回传空路径以继续原有匹配 / 安装。
+    using JavaRefreshDone = std::function<void(QString path, QString reason)>;
+    using JavaRefreshFn = std::function<void(const QString&, std::shared_ptr<std::atomic_bool> cancelled,
+                                             JavaRefreshDone onDone)>;
     void setJavaRefresher(JavaRefreshFn fn) { m_javaRefreshFn = std::move(fn); }
     /// 请求在启动状态机内自动安装指定版本 Java（由 ShadowBackend 在 Java 匹配失败时设置）
     void setJavaAutoInstallRequest(int major) { m_javaAutoInstallMajor = major; }
@@ -337,6 +339,7 @@ private:
     QString m_resolvedJsonPath;  // flexible json path (set during check step 2)
     QString m_resolvedJarPath;   // flexible jar path
     QString m_pendingJavaPath;
+    QString m_javaReason;
     int m_pendingMaxMemory = 0;
     QString m_pendingJvmArgs;
     QString m_pendingGameArgs;
@@ -354,6 +357,8 @@ private:
     QTimer* m_javaInstallPoll = nullptr; // 下载进度轮询 → launchCheckProgress
     bool m_javaInstallFailed = false;    // 安装失败标志（避免重入）
     bool m_javaListRefreshed = false;    // Step 1 本轮已刷新列表（防重复刷新）
+    quint64 m_javaCheckEpoch = 0;
+    std::shared_ptr<std::atomic_bool> m_javaProbeCancelled;
     bool m_authlibProbed = false;        // Step 5 本轮已探测外置服务器（异步，防重复）
     bool m_authlibArgAdded = false;      // javaagent 参数只注入一次（异步恢复会二次进入本步）
 
