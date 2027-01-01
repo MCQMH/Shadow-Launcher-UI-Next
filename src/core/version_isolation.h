@@ -4,14 +4,12 @@
 
 #include <QObject>
 #include <QString>
-#include <QStringList>
 #include "minecraft_layout.h"
 
 namespace ShadowLauncher {
 
 class VersionIsolation : public QObject {
     Q_OBJECT
-    Q_PROPERTY(bool enabled READ isEnabled WRITE setEnabled NOTIFY isolationChanged)
 
 public:
     explicit VersionIsolation(QObject* parent = nullptr);
@@ -19,8 +17,6 @@ public:
     void setGameDir(const QString& dir);
     QString gameDir() const { return m_gameDir; }
 
-    bool isEnabled() const;
-    void setEnabled(bool enabled);
 
     bool isVersionIsolated(const QString& versionId) const;
 
@@ -39,18 +35,9 @@ public:
     MinecraftLayout folderLayout() const { return m_folderLayout; }
     bool isForeignFolder() const { return m_folderLayout != MinecraftLayout::Unknown; }
 
-signals:
-    void isolationChanged();
-
 private:
-    void loadConfig();
-    void saveConfig();
-    QString configPath() const;
-
     QString m_gameDir;
-    bool m_enabled = true;
-    QStringList m_isolatedVersions;
-    MinecraftLayout m_folderLayout = MinecraftLayout::Unknown;  // Unknown=自有目录（传统行为）
+    MinecraftLayout m_folderLayout = MinecraftLayout::Unknown;  // Unknown=自有目录（始终隔离）
 };
 
 } // namespace ShadowLauncher

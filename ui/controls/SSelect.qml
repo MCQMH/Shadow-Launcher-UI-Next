@@ -71,6 +71,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             text: (root.currentIndex >= 0 && root.currentIndex < root.items.length)
                   ? root.items[root.currentIndex] : root.fallback
+            textFormat: Text.PlainText
             color: (root.currentIndex >= 0) ? Theme.fg : Theme.fg3
             elide: Text.ElideRight
             font.family: Theme.fontFamily
@@ -175,11 +176,14 @@ Item {
                     opacity: (hov.hovered || index === root.highlightIndex) ? 1 : 0
                     Behavior on opacity { NumberAnimation { duration: Theme.durFast } }
                 }
-                Text {
+                SElidedText {
                     anchors.left: parent.left
                     anchors.leftMargin: 10
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
-                    text: modelData
+                    fullText: modelData
+                    elide: Text.ElideMiddle
                     color: index === root.highlightIndex ? Theme.accentText : Theme.fg2
                     font.family: Theme.fontFamily
                     font.pixelSize: 12

@@ -130,12 +130,6 @@ void MinecraftFolderBackend::revertToDefault()
     refreshFolders();
 }
 
-bool MinecraftFolderBackend::effectiveIsolation() const
-{
-    if (!m_applied) return false;
-    return m_info.layout == MinecraftLayout::Isolated;
-}
-
 // ════════════════════════════════════════════════════════════════
 // 私有
 // ════════════════════════════════════════════════════════════════

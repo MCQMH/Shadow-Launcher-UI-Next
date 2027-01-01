@@ -99,6 +99,7 @@ set(SOURCES
     # Backend (Phase 3 — added progressively)
     src/backend/app_backend.cpp
     src/backend/settings_backend.cpp
+    src/core/version_java.cpp
     src/backend/yggdrasil_backend.cpp
     src/backend/yggdrasil_skin_fetcher.cpp
     src/backend/account_backend.cpp
@@ -884,6 +885,7 @@ if(SHADOW_BUILD_MODPACK_SELFTEST)
     add_executable(IsoGdTest
         tests/test_isogd.cpp
         src/core/version_isolation.cpp
+        src/core/minecraft_layout.cpp
         src/utils/logger.cpp
     )
     target_include_directories(IsoGdTest PRIVATE src)
@@ -914,12 +916,24 @@ if(SHADOW_BUILD_MODPACK_SELFTEST)
     add_executable(VersionDeletionTest
         tests/test_version_deletion.cpp
         src/backend/settings_backend.cpp
+        src/core/version_java.cpp
         src/core/version_isolation.cpp
         src/core/minecraft_layout.cpp
         src/utils/logger.cpp
     )
     target_include_directories(VersionDeletionTest PRIVATE src)
     target_link_libraries(VersionDeletionTest PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
+
+    add_executable(VersionJavaTest
+        tests/test_version_java.cpp
+        src/backend/settings_backend.cpp
+        src/core/version_java.cpp
+        src/core/version_isolation.cpp
+        src/core/minecraft_layout.cpp
+        src/utils/logger.cpp
+    )
+    target_include_directories(VersionJavaTest PRIVATE src)
+    target_link_libraries(VersionJavaTest PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
 
     # 启动自动安装 Java 组件验证（真实网络 Tuna，worker 下载/解压 + 主线程回调）
     # 用法: JavaAutoInstallTest <major>（默认 8；已缓存直接完成）
@@ -967,6 +981,7 @@ if(SHADOW_BUILD_MODPACK_SELFTEST)
         src/core/launcher.cpp
         src/core/mc_language.cpp
         src/backend/settings_backend.cpp
+        src/core/version_java.cpp
         src/core/version_isolation.cpp
         src/core/minecraft_layout.cpp
         src/utils/logger.cpp

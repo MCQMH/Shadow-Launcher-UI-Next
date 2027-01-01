@@ -151,8 +151,8 @@ Item {
     function rowHasDetail(r) {
         var d = rowDetail(r.detail)
         // 失败节点的原因现在由下方诊断块统一承载（红色原因条），
-        // 子行再写一遍就是同一句话出现两次，因此只保留"进行中"的子行。
-        return d.length > 0 && r.status === 1
+        // 只保留进行中的子行和实际选用的 Java 路径。
+        return d.length > 0 && (r.status === 1 || !!r.javaReason)
     }
     // 面板高度必须立刻可算：ListView.contentHeight 要等委托建好才准，
     // 会让面板高度慢一拍（实测：6 节点时底部元素上移 18px）。
@@ -509,11 +509,11 @@ Item {
                             ColorAnimation { duration: Theme.durBase; easing.type: Theme.easeStandard }
                         }
                     }
-                    Text {   // 节点名
+                    SElidedText {   // 节点名
                         x: 20
                         y: 0
                         width: nodeRow.width - 96
-                        text: modelData.name
+                        fullText: modelData.javaReason ? modelData.name + " · " + modelData.javaReason : modelData.name
                         color: root.nodeTextColor(modelData.status)
                         Behavior on color {
                             ColorAnimation { duration: Theme.durBase; easing.type: Theme.easeStandard }
@@ -523,16 +523,16 @@ Item {
                         font.weight: modelData.status === 1 ? Font.DemiBold : Font.Normal
                         elide: Text.ElideRight
                     }
-                    Text {   // 节点子行：后端原串（字节进度、具体原因都在这）
+                    SElidedText {   // Java 验证后保留最终路径，其他步骤只展示实时进度
                         x: 20
                         y: 20
                         width: nodeRow.width - 96
-                        text: root.rowDetail(modelData.detail)
-                        visible: text.length > 0 && modelData.status === 1
+                        fullText: root.rowDetail(modelData.detail)
+                        visible: root.rowHasDetail(modelData)
                         color: modelData.status === 3 ? Theme.dangerText : Theme.accentText
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
-                        elide: Text.ElideRight
+                        elide: modelData.javaReason ? Text.ElideMiddle : Text.ElideRight
                     }
                     Text {   // 右侧状态
                         anchors.right: parent.right

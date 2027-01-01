@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QTemporaryDir>
 #include <cstdio>
 #include "core/version_isolation.h"
 
@@ -12,7 +13,9 @@ int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
     int fail = 0;
-    const QString gameDir = QStringLiteral("t_iso");
+    QTemporaryDir tempDir;
+    if (!tempDir.isValid()) return 2;
+    const QString gameDir = tempDir.path();
     QDir().mkpath(gameDir + QStringLiteral("/versions/v1"));
     QDir().mkpath(gameDir + QStringLiteral("/versions/v2/game"));
 
@@ -23,9 +26,15 @@ int main(int argc, char** argv)
     QFile g(gameDir + QStringLiteral("/versions/v2/game/options.txt"));
     g.open(QIODevice::WriteOnly); g.write("lang:en_us"); g.close();
 
+    // 旧版配置仍可能存在，但关闭隔离的字段不得改变自有目录的布局。
+    QDir().mkpath(gameDir + QStringLiteral("/config"));
+    QFile oldConfig(gameDir + QStringLiteral("/config/version_isolation.json"));
+    oldConfig.open(QIODevice::WriteOnly);
+    oldConfig.write("{\"enabled\":false}");
+    oldConfig.close();
+
     VersionIsolation iso;
     iso.setGameDir(gameDir);
-    iso.setEnabled(true);
 
     const QString d1 = iso.getVersionGameDir(QStringLiteral("v1"));
     const QString d2 = iso.getVersionGameDir(QStringLiteral("v2"));
@@ -35,6 +44,7 @@ int main(int argc, char** argv)
     const bool ok2 = d2.endsWith(QStringLiteral("/versions/v2/game"));
     fprintf(stderr, "v1=版本根:%d v2=game:%d\n", ok1 ? 1 : 0, ok2 ? 1 : 0);
     if (!(ok1 && ok2)) fail++;
+    if (!iso.isVersionIsolated(QStringLiteral("v1"))) fail++;
 
     // v3: 不存在 → 返回版本根（不创建 game）
     const QString d3 = iso.getVersionGameDir(QStringLiteral("v3"));
@@ -42,7 +52,6 @@ int main(int argc, char** argv)
     fprintf(stderr, "v3(不存在) → %s (game 未创建:%d)\n", d3.toUtf8().constData(), noGameCreated ? 1 : 0);
     if (!(d3.endsWith(QStringLiteral("/versions/v3")) && noGameCreated)) fail++;
 
-    QDir(gameDir).removeRecursively();
     fprintf(stderr, "=== %s\n", fail ? "FAIL" : "PASS");
     return fail ? 1 : 0;
 }

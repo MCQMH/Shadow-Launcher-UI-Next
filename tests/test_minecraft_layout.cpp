@@ -212,7 +212,6 @@ int main(int argc, char** argv)
         CHECK(!QFile::exists(root + "/versions/vB/game"), "未创建 game/ 目录");
         // 回退后恢复传统行为
         iso.setFolderLayout(MinecraftLayout::Unknown);
-        iso.setEnabled(true);
         CHECK(norm(iso.getVersionGameDir("vB")).endsWith("/versions/vB"), "回退后传统行为");
     }
 

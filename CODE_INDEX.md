@@ -124,7 +124,7 @@ tools/                    一次性脚本（抓数据/出图/验证），不属�
 | `src/backend/minecraft_folder_backend.h` | 外部 .minecraft 选择/识别与多文件夹注册表接口 | MinecraftFolderBackend, probeMinecraftFolder, folders |
 | `src/backend/resource_backend.cpp` | 资源双源池搜索（Mod/光影/资源包/整合包/数据包） | searchModsEx,resourcePoolState,resolveProjectLinks |
 | `src/backend/resource_backend.h` | ResourceBackend 声明与池子/游标状态字段 |  |
-| `src/backend/settings_backend.cpp` | QSettings 设置持久化、Java 扫描与背景图库 | loadSettings,scanJavaInstallations,findJavaForVersion |
+| `src/backend/settings_backend.cpp` | QSettings 设置持久化、Java 扫描与版本选择、背景图库 | scanJavaInstallations,versionJavaPlan,probeVersionJava |
 | `src/backend/settings_backend.h` | 全局设置：Java/内存/背景图库/下载源/启动细节 | SettingsBackend, bgPresets, findJavaForVersion |
 | `src/backend/shadow_backend.cpp` | 总装后端：装配各子后端并统一转发信号给 QML | proceedLaunch,switchAccount,exportLaunchScript |
 | `src/backend/shadow_backend.h` | 门面：向 QML 暴露全部子后端并转发槽与信号 | ShadowBackend, account(), launchBackend() |
@@ -199,6 +199,7 @@ tools/                    一次性脚本（抓数据/出图/验证），不属�
 | `src/core/version_downloader.h` | VersionDownloader 接口与异步校验 worker | downloadVersion, cancel, retryWithNextMirror |
 | `src/core/version_isolation.cpp` | 版本隔离配置与游戏目录解析（外部目录只读） | getVersionGameDir, isVersionIsolated, migrateToIsolated |
 | `src/core/version_isolation.h` | 版本隔离开关与外部目录布局覆盖 | getVersionGameDir, markForeignIsolated, setFolderLayout |
+| `src/core/version_java.{h,cpp}` | 版本内 Java 目录识别、可执行文件检查、版本元数据与兼容范围 | discover, readVersion, compatible |
 | `src/core/version_manager.cpp` | 获取/缓存 MC 版本清单并判定已安装 | fetchVersions, isInstalled, parseManifest |
 | `src/core/version_manager.h` | 版本管理器接口：源策略与缓存 | fetchVersions, isInstalled, setPreferOfficial |
 | `src/core/yggdrasil_auth.cpp` | Yggdrasil 外置登录协议请求与响应解析 | authenticate, refresh, parseMeta |
@@ -284,7 +285,7 @@ tools/                    一次性脚本（抓数据/出图/验证），不属�
 | 文件 | 职责 | 关键入口 |
 |---|---|---|
 | `ui/AgreementGate.qml` | 首次启动协议门禁与退场动画 | accept, docTitles |
-| `ui/LaunchOverlay.qml` | 启动浮层：总进度、节点清单、失败诊断 | active, rows, crash |
+| `ui/LaunchOverlay.qml` | 启动进度、实际 Java 路径与选择原因、失败诊断 | active, rows, crash |
 | `ui/Main.qml` | 主窗口：尺寸适配与外壳/启动动画挂载 | StageShell, StartupIntro, UpdateCardWindow |
 | `ui/MinRoot.qml` | 诊断用最小根窗口 | Window |
 | `ui/SideBar.qml` | 侧栏导航与选中滑块 | navActivated, mainItems |
@@ -318,7 +319,7 @@ tools/                    一次性脚本（抓数据/出图/验证），不属�
 | `ui/pages/VersionPage.qml` | 版本管理：左列版本列表 + 右侧详情，可开版本设置 | refreshLocal(), openSettings, importModpack |
 | `ui/pages/VersionSettingsPage.qml` | 版本设置全屏页：按版本能力过滤左栏，装载分区页 | reloadPanes(), ensureKeyVisible(), goTo() |
 | `ui/pages/VsExportPane.qml` | 版本设置·导出整合包：内容树勾选 + 输出路径/格式 | export(), listMods(), quickDirs() |
-| `ui/pages/VsLaunchPane.qml` | 版本设置·启动配置：Java/GC/优先级/参数/命令的版本级覆盖 | switchMode(), load(), setVersionJvmArgs() |
+| `ui/pages/VsLaunchPane.qml` | 版本设置·启动配置：优先版本内 Java、跟随全局或指定路径，以及 GC、优先级、参数与命令 | refreshJava(), switchMode(), load() |
 | `ui/pages/VsMemoryPane.qml` | 版本设置·内存：跟随全局/自动/自定义三档 + 系统内存条 | setMode(), versionMemoryMode(), resolvedMemoryMB() |
 | `ui/pages/VsModsPane.qml` | 版本设置·Mod 管理：搜索、启停、批量、导入、虚拟列表 | reload(), bulk(), setModEnabled() |
 | `ui/pages/VsOverviewPane.qml` | 版本设置·概览：加载器/游戏版本/内容计数 kv 单列 | refreshCounts(), requestPane() |
@@ -382,6 +383,7 @@ tools/                    一次性脚本（抓数据/出图/验证），不属�
 | `tests/test_java_autoinstall.cpp` | Java 自动安装异步流程测试 | main |
 | `tests/test_java_cancel.cpp` | Java 自动安装取消与清理测试 | main |
 | `tests/test_java_rules.cpp` | MC 版本到 Java 需求规则快照 | main |
+| `tests/test_version_java.cpp` | 版本内 Java 发现、兼容匹配、独立设置与失效回退 | VersionJavaTest |
 | `tests/test_java_scan.cpp` | 系统 Java 扫描（含 MC runtime）测试 | main |
 | `tests/test_jingwei_retry.cpp` | 精卫补位重试回归测试 | testEngineRetry, testTaskLayerRetryVisibility |
 | `tests/test_launch_detail.cpp` | 启动参数细节（GC/全屏/进服/JVM）测试 | main |
