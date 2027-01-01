@@ -721,7 +721,6 @@ Item {
     }
 
     function cancelModInstall() {
-        if (page.status === qsTr("正在筛选匹配的实例…")) page.status = ""
         page.modMatchId++
         page.modMatchBusy = false
         page.pendingModInstall = null
@@ -749,14 +748,15 @@ Item {
         page.modInstallTargets = []
         page.modInstallIndex = -1
         page.modMatchBusy = true
-        page.status = qsTr("正在筛选匹配的实例…")
+        if (targetSelect) targetSelect.currentIndex = -1
+        // 弹窗立即打开，筛选进度显示在弹窗里；详情页不再出现筛选状态。
+        if (!modInstallPopup.visible) modInstallPopup.open()
         page.b.requestModInstallTargets(++page.modMatchId, page.selGame, page.selLoader)
     }
 
     function acceptModInstallTargets(requestId, targets) {
         if (requestId !== page.modMatchId || !page.pendingModInstall) return
         page.modMatchBusy = false
-        if (page.status === qsTr("正在筛选匹配的实例…")) page.status = ""
         if (!page.currentFile || page.currentFile.url !== page.pendingModInstall.url
                 || page.selGame !== page.pendingModInstall.game || page.selLoader !== page.pendingModInstall.loader) {
             page.cancelModInstall()
@@ -778,7 +778,7 @@ Item {
         }
         page.modInstallTargets = targets || []
         page.modInstallIndex = -1
-        targetSelect.currentIndex = -1
+        if (targetSelect) targetSelect.currentIndex = -1
         if (!modInstallPopup.visible) modInstallPopup.open()
     }
 
@@ -1324,7 +1324,9 @@ Item {
 
             Text {
                 width: parent.width - 36
-                text: page.modMatchBusy ? qsTr("正在核对所选实例…")
+                height: 32
+                text: page.modMatchBusy
+                    ? (page.validatingTarget ? qsTr("正在核对所选实例…") : qsTr("正在筛选匹配的实例…"))
                     : page.modMatchError.length > 0 ? page.modMatchError
                     : page.modInstallTargets.length > 0 ? qsTr("找到 %1 个匹配实例，请选择安装目标。").arg(page.modInstallTargets.length)
                     : qsTr("没有找到完整且匹配的实例，可以选择另存为。")
@@ -1332,25 +1334,36 @@ Item {
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
                 wrapMode: Text.Wrap
+                verticalAlignment: Text.AlignVCenter
             }
-            SSelect {
-                id: targetSelect
+            Item {
                 width: parent.width - 36
-                visible: page.modInstallTargets.length > 0
-                enabled: visible && !page.modMatchBusy
-                fallback: qsTr("选择实例")
-                items: page.modInstallTargets.map(function(t) { return page.targetLabel(t) })
-                currentIndex: -1
-                onActivated: (index) => { page.modInstallIndex = index }
+                height: 34
+                SSelect {
+                    id: targetSelect
+                    anchors.fill: parent
+                    visible: page.modInstallTargets.length > 0
+                    enabled: visible && !page.modMatchBusy
+                    fallback: qsTr("选择实例")
+                    items: page.modInstallTargets.map(function(t) { return page.targetLabel(t) })
+                    currentIndex: -1
+                    onActivated: (index) => { page.modInstallIndex = index }
+                }
             }
             Text {
                 width: parent.width - 36
-                visible: page.modInstallIndex >= 0 && page.modInstallIndex < page.modInstallTargets.length
-                text: visible ? qsTr("保存到 %1").arg(page.modInstallTargets[page.modInstallIndex].modsDir) : ""
+                // 固定占位：选中实例后显示路径不能让弹窗高度变化，否则居中弹窗会跳动。
+                height: 30
+                text: page.modInstallIndex >= 0 && page.modInstallIndex < page.modInstallTargets.length
+                      ? qsTr("保存到 %1").arg(page.modInstallTargets[page.modInstallIndex].modsDir) : ""
                 color: Theme.fg3
                 font.family: Theme.fontFamily
                 font.pixelSize: 11
                 wrapMode: Text.WrapAnywhere
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignTop
+                clip: true
             }
             Row {
                 spacing: 8

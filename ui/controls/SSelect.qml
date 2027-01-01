@@ -169,24 +169,39 @@ Item {
             delegate: Item {
                 width: pop.width - 8
                 height: 32
+                readonly property bool selected: index === root.currentIndex
+                readonly property bool cursorOn: index === root.highlightIndex
                 Rectangle {
                     anchors.fill: parent
                     radius: 6
-                    color: Theme.bgCard2
-                    opacity: (hov.hovered || index === root.highlightIndex) ? 1 : 0
-                    Behavior on opacity { NumberAnimation { duration: Theme.durFast } }
+                    // 选中与悬停必须分色：选中用 accentSoft 实心，悬停用更淡的 bgHover，
+                    // 未选中/未悬停完全透明。之前两者都用 bgCard2（与弹层同色）等于看不见反馈。
+                    color: parent.selected ? Theme.accentSoft
+                         : ((parent.cursorOn || hov.hovered) ? Theme.bgHover : "transparent")
+                    Behavior on color { ColorAnimation { duration: Theme.durFast; easing.type: Theme.easeStandard } }
                 }
                 SElidedText {
                     anchors.left: parent.left
                     anchors.leftMargin: 10
-                    anchors.right: parent.right
-                    anchors.rightMargin: 10
+                    anchors.right: checkIcon.left
+                    anchors.rightMargin: 6
                     anchors.verticalCenter: parent.verticalCenter
                     fullText: modelData
                     elide: Text.ElideMiddle
-                    color: index === root.highlightIndex ? Theme.accentText : Theme.fg2
+                    color: parent.selected ? Theme.accentText
+                         : ((parent.cursorOn || hov.hovered) ? Theme.fg : Theme.fg2)
                     font.family: Theme.fontFamily
                     font.pixelSize: 12
+                }
+                SIcon {
+                    id: checkIcon
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "check"
+                    size: 12
+                    color: Theme.accentText
+                    visible: parent.selected
                 }
                 HoverHandler { id: hov }
                 MouseArea {
