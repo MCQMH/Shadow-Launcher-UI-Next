@@ -117,7 +117,7 @@ set(SOURCES
 
     # Unified backend wrapper (Phase 4)
     src/backend/shadow_backend.cpp
-    # MCQMH: Windows 系统通知（安装开始 / 出错 / 成功）
+    # MCQMH: Windows 后台安装结果通知
     src/backend/win_notify.cpp
     # MCQMH: Windows 任务栏进度条
     src/backend/win_taskbar.cpp
@@ -735,6 +735,7 @@ if(SHADOW_BUILD_MODPACK_SELFTEST)
     add_executable(ModUpdatesTest
         tests/test_mod_updates.cpp
         src/core/mod_updates.cpp
+        src/core/modpack/mod_download_engine.cpp
         src/core/modpack/modpack_common.cpp
         src/core/modpack/zip_archive.cpp
         src/utils/logger.cpp

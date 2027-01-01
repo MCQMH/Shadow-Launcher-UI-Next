@@ -21,6 +21,18 @@
 namespace ShadowDownloader {
 using namespace ShadowLauncher;
 
+namespace {
+void configureCfAuthentication(QNetworkRequest& request, const QString& key)
+{
+    const QUrl url = request.url();
+    const bool authenticated = !key.isEmpty() && url.scheme() == "https"
+        && url.host() == "edge.forgecdn.net" && url.port(443) == 443;
+    if (authenticated) request.setRawHeader("x-api-key", key.toUtf8());
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, authenticated
+        ? QNetworkRequest::SameOriginRedirectPolicy : QNetworkRequest::NoLessSafeRedirectPolicy);
+}
+}
+
 ModDownloadEngine::ModDownloadEngine(QObject* parent)
     : QObject(parent)
 {
@@ -285,11 +297,9 @@ void ModDownloadEngine::probeRangeSupport(const QString& url)
     req.setRawHeader("User-Agent", "ShadowLauncher/1.0");
     // 2026-11-19 修：官方 edge CDN 自 2026-07-16 起强制 x-api-key，探测却不带 →
     // 收到 401，被下一行分支记成「该源不认 Range」，整台 host 从此永久单连接。
-    if (!m_cfApiKey.isEmpty()) req.setRawHeader("x-api-key", m_cfApiKey.toUtf8());
+    configureCfAuthentication(req, m_cfApiKey);
     req.setRawHeader("Range", "bytes=0-0");     // 只要 1 个字节
     req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(8000);
     QNetworkReply* r = m_nam.get(req);
     QObject::connect(r, &QNetworkReply::metaDataChanged, this, [this, r, host]() {
@@ -422,8 +432,7 @@ void ModDownloadEngine::launchRequest(std::shared_ptr<Item> it)
     QNetworkRequest req{QUrl(url)};
     req.setRawHeader("User-Agent", "ShadowLauncher/1.0");
     // 官方 edge CDN 自 2026-07-16 起强制要求 API key（x-api-key header），否则 401
-    if (!m_cfApiKey.isEmpty() && url.contains(QLatin1String("edge.forgecdn.net")))
-        req.setRawHeader("x-api-key", m_cfApiKey.toUtf8());
+    configureCfAuthentication(req, m_cfApiKey);
     // 断点续传（2026-08-10）：慢速换源保留的已下字节 → Range 续传；
     // 服务器不支持（200 全量）时 onReadyRead 里截断从头
     if (it->resumeFrom > 0) {
@@ -441,8 +450,6 @@ void ModDownloadEngine::launchRequest(std::shared_ptr<Item> it)
     // 禁用 HTTP/2（镜像 H2 连接不稳定）+ identity 编码（防 gzip 致 SHA1 不符）
     req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
     req.setRawHeader("Accept-Encoding", "identity");
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
 
     QNetworkReply* reply = m_nam.get(req);
     it->reply = reply;
@@ -823,6 +830,22 @@ double ModDownloadEngine::partialFraction() const
         sum += f < 0.0 ? 0.0 : (f > 1.0 ? 1.0 : f);
     }
     return sum;
+}
+
+QList<ModDownloadEngine::FileStatus> ModDownloadEngine::fileStatuses() const
+{
+    QList<FileStatus> result;
+    result.reserve(m_items.size());
+    for (const auto& item : m_items) {
+        auto state = static_cast<FileState>(item->state);
+        if (state == FileState::Waiting && item->segmented &&
+            std::any_of(item->segs.cbegin(), item->segs.cend(), [](const Segment& segment) { return segment.state == 1; }))
+            state = FileState::Downloading;
+        const qint64 received = state == FileState::Complete ? item->fileSize
+            : item->segmented ? item->segPrefix + item->segBytes : item->received;
+        result.append({item->localPath, qMax<qint64>(0, received), state});
+    }
+    return result;
 }
 
 void ModDownloadEngine::speedTick()
@@ -1254,8 +1277,7 @@ void ModDownloadEngine::launchSegment(std::shared_ptr<Item> it, int si)
 
     QNetworkRequest req{QUrl(url)};
     req.setRawHeader("User-Agent", "ShadowLauncher/1.0");
-    if (!m_cfApiKey.isEmpty() && url.contains(QLatin1String("edge.forgecdn.net")))
-        req.setRawHeader("x-api-key", m_cfApiKey.toUtf8());
+    configureCfAuthentication(req, m_cfApiKey);
     req.setRawHeader("Range", QByteArray("bytes=") + QByteArray::number(sg.start)
                      + QByteArray("-") + QByteArray::number(sg.end - 1));
     {
@@ -1265,8 +1287,6 @@ void ModDownloadEngine::launchSegment(std::shared_ptr<Item> it, int si)
     }
     req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
     req.setRawHeader("Accept-Encoding", "identity");
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
 
     QNetworkReply* reply = m_nam.get(req);
     sg.reply = reply;

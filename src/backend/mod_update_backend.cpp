@@ -155,7 +155,7 @@ void ModUpdateBackend::check(const QString& id)
     m_cancel = std::make_shared<std::atomic_bool>(false);
     emit changed();
     auto* watcher = new QFutureWatcher<ModUpdates::Scan>(this);
-    connect(watcher, &QFutureWatcher<ModUpdates::Scan>::finished, this, [this, watcher, cf = !key.isEmpty()] {
+    connect(watcher, &QFutureWatcher<ModUpdates::Scan>::finished, this, [this, watcher] {
         const auto result = watcher->result();
         watcher->deleteLater();
         if (*m_cancel) return finish(tr("已取消，未修改 Mod"));
@@ -163,11 +163,10 @@ void ModUpdateBackend::check(const QString& id)
         QString text = tr("共 %1 个，找到 %2 个正式版更新，%3 个未识别")
             .arg(result.total).arg(m_items.size()).arg(result.unknown);
         if (result.incomplete) text += tr("。部分查询失败，请重试");
-        else if (!cf) text += tr("。仅检查了 Modrinth");
         finish(text);
     });
     watcher->setFuture(QtConcurrent::run([ctx = m_ctx, key, cancel = m_cancel] {
-        return ModUpdates::check(ctx, ModUpdates::network(key, cancel), !key.isEmpty(), cancel);
+        return ModUpdates::check(ctx, ModUpdates::network(key, cancel), true, cancel);
     }));
 }
 
@@ -211,12 +210,12 @@ void ModUpdateBackend::apply(const QString& id, const QVariantList& indices)
         finishDownload(error.isEmpty() ? tr("已更新 %1 个 Mod，旧文件已备份").arg(batch.selected.size()) : error,
                        error.isEmpty() ? Stage::Installed : Stage::Failed);
     });
-    watcher->setFuture(QtConcurrent::run([ctx = m_ctx, selected, cancel = m_cancel, state = m_downloadState] {
+    watcher->setFuture(QtConcurrent::run([ctx = m_ctx, selected, key = m_cfKey(), cancel = m_cancel, state = m_downloadState] {
         const auto observe = [state](qsizetype index, const ModUpdates::TransferProgress& progress) {
             const QMutexLocker lock(&state->mutex);
             state->progress[index] = progress;
         };
-        return ModUpdates::prepare(ctx, selected, ModUpdates::network({}, cancel), cancel, observe);
+        return ModUpdates::prepare(ctx, selected, ModUpdates::downloader(key), cancel, observe);
     }));
 }
 

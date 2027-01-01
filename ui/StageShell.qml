@@ -52,8 +52,6 @@ Item {
                 var progress = Number(card.progress || 0)
                 sum += isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0
                 count++
-                if (previous !== "active" && notifyInstall)
-                    winNotify.notify(qsTr("开始安装"), label, "info")
             } else if (previous === "active") {
                 // 仅处理本次从进行中变到终态的任务，历史卡片不会污染新任务。
                 if (state === "failed") {
