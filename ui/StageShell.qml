@@ -168,29 +168,53 @@ Item {
     // 再决定落到哪。版本设置里的 Mod 管理页能接住，靠的就是这个全局入口。
     readonly property string dropVersionId: (root.b && root.b.selectedVersion) ? root.b.selectedVersion : ""
     readonly property var dropImporter: (root.b && root.b.modpackImporter) ? root.b.modpackImporter : null
+    readonly property bool modpackNeedsSelection: !!(root.dropImporter && root.dropImporter.componentSelection
+                                                     && root.dropImporter.componentSelection.token)
+    property int componentReminderToast: -1
+    function clearComponentReminder() {
+        if (componentReminderToast < 0 || !toastHost) return
+        toastHost.removeToast(componentReminderToast)
+        componentReminderToast = -1
+    }
+    function autoSwitchToProgress() {
+        return !root.b || !root.b.settings || !root.b.settings()
+                || root.b.settings().autoSwitchToProgress
+    }
 
-    // ── 整合包开始导入 → 自动切到下载进度页 ──
-    // 覆盖全部入口：全局拖入、版本页选文件、下载页安装。
-    // 旧行为：拖入只弹一句「已导入 1 个文件」且不跳页（实际只是刚开始导），
-    // 版本页导入后也只弹 toast。用户根本看不到进度。
+    function showModpackProgress() {
+        root.versionsOpen = false
+        root.accountOpen = false
+        root.resDetailOpen = false
+        root.settingsOpen = false
+        root.prefsOpen = false
+        root.progressOpen = true
+        root.downloadOpen = false
+        root.multiplayerOpen = false
+        sideBar.currentKey = "progress"
+    }
+
+    // 整合包导入和文件下载共用自动切换设置，等待选择只提醒，不强制改变页面。
     Connections {
         target: root.dropImporter
         function onBusyChanged() {
-            if (!root.dropImporter || !root.dropImporter.busy) return
+            if (!root.dropImporter || !root.dropImporter.busy || !root.autoSwitchToProgress()) return
             // 必须把所有全屏页都关掉，尤其是版本页。
             // sideCollapsed = versionsOpen || accountOpen || sideNarrowed，
             // 版本页开着时侧栏是收起的 → 从版本页导入时
             // 只设 progressOpen 而不关版本页，就会出现「左侧菜单直接消失、
             // 进度页又被版本页盖住，用户无法退出」(*实测反馈*)。
-            root.versionsOpen = false
-            root.accountOpen = false
-            root.resDetailOpen = false
-            root.settingsOpen = false
-            root.prefsOpen = false
-            root.progressOpen = true
-            root.downloadOpen = false
-            root.multiplayerOpen = false
-            sideBar.currentKey = "progress"
+            root.showModpackProgress()
+        }
+        function onComponentSelectionChanged() {
+            root.clearComponentReminder()
+            var selection = root.dropImporter ? root.dropImporter.componentSelection : null
+            // 侧栏可见时只保留持久提示；全屏页收起侧栏时才补一个非模态入口。
+            if (!selection || !selection.token || (!root.sideCollapsed && !root.fullOpen)) return
+            var token = selection.token
+            root.componentReminderToast = toastHost.add(qsTr("整合包等待选择可选组件，点击查看"), 6000, "info", function() {
+                if (root.dropImporter && root.dropImporter.componentSelection.token === token)
+                    root.showModpackProgress()
+            })
         }
     }
     // 版本设置页当前所在分区（mods / shaders / packs / saves / ...），由 settingsPage 同步
@@ -325,7 +349,7 @@ Item {
                     continue
                 }
                 if (root.dropImporter) {
-                    root.dropImporter.startImport(root.localizeDropPath(u), "", false, "")
+                    root.dropImporter.startImportInteractive(root.localizeDropPath(u), "", "")
                     // 导入刚开始，必须把用户带到进度页。
                     // 旧实现只把 doneCount++，最后弹「已导入 N 个文件」
                     // —— 既不跳页，措辞还像已经导完（实际只是刚开始）。
@@ -457,6 +481,7 @@ Item {
     }
     // fullOpen：页面是否处于"全屏页"状态（拦住底下页面的交互）
     readonly property bool fullOpen: versionsOpen || accountOpen || resDetailOpen || settingsOpen || prefsOpen
+    onFullOpenChanged: if (!fullOpen) root.clearComponentReminder()
     // sideCollapsed：侧栏是否应该收起。版本页/账户页立刻收；资源详情延后收（见 onResDetailOpenChanged）
     readonly property bool sideCollapsed: versionsOpen || accountOpen || sideNarrowed
     onResDetailOpenChanged: {
@@ -801,6 +826,7 @@ Item {
         // MCQMH: 方框图标点击回调，切换折叠态
         onFoldToggled: root._setSideFolded(!root.sideFolded)
         hostWindow: root.hostWindow
+        progressNeedsAttention: root.modpackNeedsSelection
         // 点击侧栏"下载"进下载页；点其它主项离开（侧栏常驻，页面内不需要返回键）
         onNavActivated: (key) => {
             // key 是稳定标识（launch/download/multiplayer/settings/progress/help/sponsor），
@@ -1310,10 +1336,7 @@ Item {
                 // 关掉时**什么都不做**：下载已经提交给后端在跑，用户留在详情页，
                 // 想看得自己从侧栏进「下载进度」。别在这里偷偷跳一半（例如只关详情页
                 // 却不打开进度页），那会让人以为下载没开始。
-                var autoJump = true
-                if (root.b && root.b.settings && root.b.settings())
-                    autoJump = root.b.settings().autoSwitchToProgress
-                if (!autoJump) return
+                if (!root.autoSwitchToProgress()) return
                 // 下载已经在跑，直接把用户送到能看到它的地方
                 root.resDetailOpen = false
                 root.progressOpen = true

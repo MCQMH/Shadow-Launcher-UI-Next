@@ -408,7 +408,7 @@ Item {
         page.modFailedFiles = []
         page.flash(qsTr("开始导入整合包：%1").arg(page.fileNameOf(p)))
         // 外部导入没有来源图标（空 url → 任务侧用占位图）；版本名留空让任务按包名自动生成
-        page.importer.startImport(p, "", false, "")
+        page.importer.startImportInteractive(p, "", "")
     }
     function handleDrop(urls) {
         if (!urls || urls.length === 0) return
@@ -492,7 +492,7 @@ Item {
                 // info 在成功分支是注册后的版本 id（ModpackImporter::resultVersionId 同值）
                 page.selectAfterRefresh = String(info || "")
                 page.refreshLocal(true)
-            } else {
+            } else if (!page.importer.cancelled) {
                 page.flash(qsTr("整合包导入失败：%1").arg(info))
             }
         }

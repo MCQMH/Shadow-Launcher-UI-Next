@@ -6,6 +6,7 @@ import ShadowLauncher.Next
 Item {
     id: root
     property bool narrow: false
+    property bool progressNeedsAttention: false
     // ── 选中项用**稳定 key**，不用显示文案 ──
     // 以前这里直接存中文 label，StageShell 也拿 label 做 `=== "下载"` 判断。
     // 一旦文案进翻译（界面语言切换），判断值会跟着变成译文，整个路由直接失效。
@@ -240,6 +241,9 @@ Item {
             readonly property bool isMain: modelData.group === "main"
             // 子项（下载进度等）也能被高亮：选中态就是"当前导航项"
             readonly property bool sel: root.currentKey === modelData.key
+            readonly property bool attention: modelData.key === "progress" && root.progressNeedsAttention
+            Accessible.name: modelData.label
+            Accessible.description: row.attention ? qsTr("有整合包等待选择组件") : ""
 
             // 只画 hover 底色；选中底色由 root 的滑块统一提供
             Rectangle {
@@ -257,7 +261,8 @@ Item {
             Item {
                 anchors.fill: parent
                 anchors.leftMargin: root.narrow ? 0 : 10
-
+                // 上游（PR #36）给行内留了右边距，展开态文字/徽标贴右不会顶到边缘
+                anchors.rightMargin: root.narrow ? 0 : 8
                 SIcon {
                     id: navIcon
                     name: modelData.ic
@@ -266,6 +271,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     // 折叠态在整行里居中；展开态贴左
                     x: root.narrow ? (parent.width - width) / 2 : 0
+                    // 上游（PR #36）加的换色动画
+                    Behavior on color { ColorAnimation { duration: Theme.durBase } }
                     // 选中瞬间轻微弹一下（过冲缓动），提示"落到这一项了"
                     scale: row.sel ? 1.0 : 0.94
                     Behavior on scale { NumberAnimation { duration: Theme.durBase; easing.type: Theme.easePop } }
@@ -276,11 +283,45 @@ Item {
                     anchors.leftMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
                     text: modelData.label
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    elide: Text.ElideRight
                     color: row.sel ? Theme.fg : Theme.fg2
+                    Behavior on color { ColorAnimation { duration: Theme.durBase } }
                     font.family: Theme.fontFamily
                     font.pixelSize: 14
                     font.weight: row.sel ? Font.DemiBold : Font.Normal
                 }
+                // 上游（PR #36）：整合包待选择的「待选择」徽标 —— 这里改成锚点直排（本行是 Item 不是 RowLayout）
+                Rectangle {
+                    id: attentionChip
+                    visible: row.attention && !root.narrow
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    implicitWidth: attentionLabel.implicitWidth + 12
+                    implicitHeight: 20
+                    radius: height / 2
+                    color: Theme.accentSoft
+                    Text {
+                        id: attentionLabel
+                        anchors.centerIn: parent
+                        text: qsTr("待选择")
+                        color: Theme.accentText
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 10
+                        font.weight: Font.DemiBold
+                    }
+                }
+            }
+            // 上游（PR #36）：折叠态（图标轨道）在右上角点一个小圆点提示
+            Rectangle {
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 5
+                width: 7; height: 7; radius: 4
+                color: Theme.accent
+                opacity: row.attention && root.narrow ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Theme.durBase } }
             }
             MouseArea {
                 id: rowHover
