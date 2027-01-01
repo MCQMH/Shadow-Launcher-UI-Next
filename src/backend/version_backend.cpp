@@ -4845,9 +4845,9 @@ void VersionBackend::verifyVersion(const QString& versionId)
 
                 if (m_verifyThread) {
 
-                    // MCQMH: 去掉 wait(3000)——这是 UI 线程上的同步等待，取消/结束校验时
-                    // 窗口会僵住最多 3 秒。worker 已经发完结论，直接 quit 让它自行收尾。
                     m_verifyThread->quit();
+
+                    m_verifyThread->wait(3000);
 
                     m_verifyThread->deleteLater();
 
