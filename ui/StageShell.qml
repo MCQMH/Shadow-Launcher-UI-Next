@@ -76,7 +76,7 @@ Item {
     }
 
     // MCQMH: 有活儿在跑吗（安装或文件下载）—— 任务栏进度只在这期间刷新
-    readonly property bool _taskbarBusy: {
+    function _hasActiveTask() {
         if (root._nWasInstalling) return true
         for (var i = 0; i < root.fileDl.length; ++i)
             if (root.fileDl[i].state === "run") return true
@@ -90,19 +90,21 @@ Item {
         winTaskbar.setProgress(st.value)
     }
 
-    // MCQMH: 起手/收尾各刷一次，不必等 500ms 轮询；全部结束立刻收条，不留残余百分比
-    onTaskbarBusyChanged: {
-        if (!winTaskbar) return
-        if (root._taskbarBusy) root._updateTaskbar()
-        else winTaskbar.clear()
-    }
 
     Timer {
         id: taskbarTimer
         interval: 500
         repeat: true
-        running: root._taskbarBusy
+        running: root._hasActiveTask()
         onTriggered: root._updateTaskbar()
+        // MCQMH: 起手/收尾各刷一次，不必等 500ms 轮询；全部结束立刻收条，不留残余百分比
+        // （用 Timer 自带的 running 变化，别给自定义属性挂 onXxxChanged —— 名字写错会让
+        //  整个 StageShell 加载失败，窗口起不来，直接闪退）
+        onRunningChanged: {
+            if (!winTaskbar) return
+            if (running) root._updateTaskbar()
+            else winTaskbar.clear()
+        }
     }
     Timer {
         id: taskbarClearTimer
