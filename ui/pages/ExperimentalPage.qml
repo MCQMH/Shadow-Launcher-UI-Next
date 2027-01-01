@@ -56,8 +56,6 @@ Item {
 
             SetGroup {
                 width: parent.width
-                cardColor: Theme.bgRaised
-                cardBorderColor: Theme.line2
                 title: qsTr("窗口与界面")
                 SetRow {
                     width: parent.width
@@ -94,8 +92,6 @@ Item {
 
             SetGroup {
                 width: parent.width
-                cardColor: Theme.bgRaised
-                cardBorderColor: Theme.line2
                 title: qsTr("下载与安装")
                 SetRow {
                     width: parent.width
@@ -111,8 +107,6 @@ Item {
 
             SetGroup {
                 width: parent.width
-                cardColor: Theme.bgRaised
-                cardBorderColor: Theme.line2
                 title: qsTr("启动器")
                 SetRow {
                     width: parent.width

@@ -11,9 +11,6 @@ Item {
     // 外观页「实时预览」时用，让取景预览直接浮在启动页上（其它分组已淡出）。
     property bool bare: false
     default property alias content: body.data
-    // 卡片底色/描边默认沿用全局令牌；个别页面可按需覆盖（默认值不变）。
-    property color cardColor: Theme.bgCard2
-    property color cardBorderColor: Theme.line
 
     implicitHeight: head.height + card.height
 
@@ -42,9 +39,9 @@ Item {
         width: parent.width
         height: body.implicitHeight
         radius: Theme.rMd
-        color: root.bare ? "transparent" : root.cardColor
+        color: root.bare ? "transparent" : Theme.bgCard2
         border.width: root.bare ? 0 : 1
-        border.color: root.danger ? Theme.bgHover : root.cardBorderColor
+        border.color: root.danger ? Theme.bgHover : Theme.line2
         clip: true
 
         Column {

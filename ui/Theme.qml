@@ -30,22 +30,25 @@ QtObject {
     readonly property bool dark: scheme !== "light"
 
     // ── 背景层 ───────────────────────────────────────────────
+    // 2027-01-01：深色背景层整体提亮一档。原 bgCard2(#0b0d12) 与页面 bg(#08090d)
+    // 只差 3 个色阶，卡片几乎看不出边界（用户实测反馈）；各层仍保持「页面 < 卡片 <
+    // 输入 < 悬浮面板 < 悬停」的递增关系，正文/次要文字对比度均保持 >= 4.5:1。
     readonly property color bg:       dark ? "#08090d" : "#eef1f6"
     readonly property color sidebar:  dark ? "#0a0b0f" : "#e6ebf3"
-    readonly property color bgCard2:  dark ? "#0b0d12" : "#f7f9fc"
-    readonly property color bgCard:   dark ? "#0d1016" : "#ffffff"
+    readonly property color bgCard2:  dark ? "#11141b" : "#f7f9fc"
+    readonly property color bgCard:   dark ? "#141822" : "#ffffff"
     // 浮层面板（下拉菜单、气泡等）：必须比页面明显亮一档，否则面板等于隐形。
     // 实测教训（2026-12-01）：下拉用 bgCard2(#0b0d12) 而页面是 #08090d，
     // 只差 3 个色阶 —— 用户看到的就只有"一块高亮浮在页面上、和底下没有关系"，
     // 完全意识不到那里有个菜单框。加阴影也救不了：黑阴影压在近黑页面上看不见。
-    readonly property color bgInput:  dark ? "#0f131a" : "#ffffff"
-    readonly property color bgHover:  dark ? "#151a23" : "#e9eef6"
-    readonly property color bgRaised: dark ? "#12151c" : "#ffffff"
+    readonly property color bgInput:  dark ? "#161a23" : "#ffffff"
+    readonly property color bgHover:  dark ? "#1e232e" : "#e9eef6"
+    readonly property color bgRaised: dark ? "#191d27" : "#ffffff"
 
     // ── 边框 ─────────────────────────────────────────────────
-    readonly property color line:  dark ? "#14171d" : "#e3e8f0"
-    readonly property color line2: dark ? "#262b35" : "#cfd7e3"
-    readonly property color line3: dark ? "#333a47" : "#b7c1d1"
+    readonly property color line:  dark ? "#1c212b" : "#e3e8f0"
+    readonly property color line2: dark ? "#2d3440" : "#cfd7e3"
+    readonly property color line3: dark ? "#3b4452" : "#b7c1d1"
 
     // ── 文字 ─────────────────────────────────────────────────
     readonly property color fg:  dark ? "#e8ebf2" : "#101827"
