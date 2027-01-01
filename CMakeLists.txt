@@ -117,6 +117,10 @@ set(SOURCES
 
     # Unified backend wrapper (Phase 4)
     src/backend/shadow_backend.cpp
+    # MCQMH: Windows 系统通知（安装开始 / 出错 / 成功）
+    src/backend/win_notify.cpp
+    # MCQMH: Windows 任务栏进度条
+    src/backend/win_taskbar.cpp
 
     # Independent next-generation UI presentation layer
     src/ui_next/appearance_controller.cpp
@@ -173,6 +177,8 @@ set(HEADERS
 
     # Unified backend wrapper (Phase 4)
     src/backend/shadow_backend.h
+    src/backend/win_notify.h
+    src/backend/win_taskbar.h
 
     src/ui_next/appearance_controller.h
     src/ui_next/dl_spinner_item.h
@@ -238,6 +244,7 @@ set_source_files_properties(ui/Main.qml PROPERTIES QT_RESOURCE_ALIAS Main.qml)
 set_source_files_properties(ui/Theme.qml PROPERTIES QT_RESOURCE_ALIAS Theme.qml QT_QML_SINGLETON_TYPE TRUE)
 set_source_files_properties(ui/StageShell.qml PROPERTIES QT_RESOURCE_ALIAS StageShell.qml)
 set_source_files_properties(ui/SideBar.qml PROPERTIES QT_RESOURCE_ALIAS SideBar.qml)
+set_source_files_properties(ui/ResizeFrame.qml PROPERTIES QT_RESOURCE_ALIAS ResizeFrame.qml)
 set_source_files_properties(ui/pages/StagePage.qml PROPERTIES QT_RESOURCE_ALIAS pages/StagePage.qml)
 set_source_files_properties(ui/pages/VersionPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/VersionPage.qml)
 set_source_files_properties(ui/pages/AccountPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/AccountPage.qml)
@@ -296,7 +303,7 @@ set_source_files_properties(ui/pages/SetGeneralPane.qml PROPERTIES QT_RESOURCE_A
 set_source_files_properties(ui/pages/SetJavaPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetJavaPane.qml)
 set_source_files_properties(ui/pages/SetLaunchPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetLaunchPane.qml)
 set_source_files_properties(ui/pages/SetDownloadPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetDownloadPane.qml)
-set_source_files_properties(ui/pages/SetAdvancedPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetAdvancedPane.qml)
+set_source_files_properties(ui/pages/ExperimentalPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/ExperimentalPage.qml)
 set_source_files_properties(ui/pages/SetAppearancePane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetAppearancePane.qml)
 set_source_files_properties(ui/pages/SetAboutPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetAboutPane.qml)
 
@@ -313,6 +320,7 @@ qt_add_qml_module(ShadowLauncher
         ui/Theme.qml
         ui/StageShell.qml
         ui/SideBar.qml
+        ui/ResizeFrame.qml
         ui/UpdateCardWindow.qml
         ui/pages/StagePage.qml
         ui/pages/VersionPage.qml
@@ -374,7 +382,7 @@ qt_add_qml_module(ShadowLauncher
         ui/pages/SetJavaPane.qml
         ui/pages/SetLaunchPane.qml
         ui/pages/SetDownloadPane.qml
-        ui/pages/SetAdvancedPane.qml
+        ui/pages/ExperimentalPage.qml
         ui/pages/SetAppearancePane.qml
         ui/pages/SetAboutPane.qml
 )
@@ -655,6 +663,11 @@ target_link_libraries(ShadowLauncher PRIVATE
     bcrypt
     crypt32
 )
+
+if(WIN32)
+    # MCQMH: Shell_NotifyIcon（系统通知气泡）在 shell32
+    target_link_libraries(ShadowLauncher PRIVATE shell32 user32)
+endif()
 
 # cpr::cpr — added when libcurl is installed
 

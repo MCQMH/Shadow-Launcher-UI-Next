@@ -96,7 +96,8 @@ Item {
     readonly property real stageAspect: {
         const w = pane.win ? pane.win.width : 1100
         const h = pane.win ? pane.win.height : 720
-        const sw = Theme.sideW      // 侧栏只有完整模式，示意图别给用户看一个不存在的形态
+        const sw = (pane.b && pane.b.settings() && pane.b.settings().sideFolded)
+                 ? Theme.sideWNarrow : Theme.sideW
         return Math.max(0.6, Math.min(3.0, (w - sw) / Math.max(1, h)))
     }
     readonly property real previewMaxH: 340   // 太高会把缩放条挤出可视区，用户得边滚边调
@@ -795,6 +796,8 @@ Item {
                 Behavior on opacity { NumberAnimation { duration: Theme.durBase; easing.type: Theme.easeStandard } }
                 text: qsTr("支持 PNG / JPG / WEBP / BMP。图片会被复制到启动器数据目录，删除或移动原文件不会影响显示。")
             }
+
+
         }
     }
 }

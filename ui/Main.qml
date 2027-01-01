@@ -6,9 +6,11 @@ Window {
     id: appWindow
     visible: true
     flags: Qt.FramelessWindowHint | Qt.Window
-    // 无边框窗口没有可拖拽的边界，用户本来就调不了尺寸，所以不设 minimumWidth/minimumHeight
-    // （2026-11-25：旧代码留了个 800×550 的"最小尺寸"，只为小屏收口和 --ui-size 测试钩子服务，
-    //  反而制造出一整类"窄屏破版"的假缺陷）。
+    // MCQMH: 最小尺寸对齐 PCL（FormMain.xaml 的 MinWidth=810 / MinHeight=470）
+    // 无边框窗口的拖动缩放由 ResizeFrame 提供，所以这里必须同时给出下限：
+    // 没有下限时把窗口压窄，侧栏与内容区会互相压住（错位只在这一侧出现）。
+    minimumWidth: 810
+    minimumHeight: 470
     width: 1100
     height: 720
     title: "Shadow Launcher"
@@ -22,43 +24,87 @@ Window {
     // 启动动画必须等这一刻才开演，否则会在 QML 同步构建期间被"快进"掉。
     property bool firstFrame: false
 
-    // 窗口尺寸：默认就是设计稿的 1100x720，不按屏幕缩。
-    // 只有屏幕明显放不下（逻辑高 < 640 / 宽 < 1000）时才收口，避免小屏笔记本不可用；
-    // 不要为了个别元素被裁就改全局默认尺寸。
-    //
-    // 注意：Qt 6 里 Screen.width / Screen.height 已经是**逻辑像素**（device-independent），
-    // 绝对不能再除一次 devicePixelRatio——那会把屏幕缩两遍，1440p@150% 的机器会永远开小窗。
-    Component.onCompleted: {
-        var scr = appWindow.screen
-        var dpr = (scr && scr.devicePixelRatio) ? scr.devicePixelRatio : 1
-        var lw = (scr && scr.width) ? Math.floor(scr.width) : 0
-        var lh = (scr && scr.height) ? Math.floor(scr.height) : 0
-        // 所有数值都要校验——算出 NaN 会让窗口变成 0x0 直接不可见。
-        if (lw > 0 && lh > 0) {
-            if (lh < 640) appWindow.height = lh - 40
-            if (lw < 1000) appWindow.width = lw - 40
-            console.info("[ui] screen logical", lw, "x", lh, "(dpr", dpr + ")",
-                         "-> win", appWindow.width, "x", appWindow.height)
-        } else {
-            console.info("[ui] window fit skipped, keep", appWindow.width, "x", appWindow.height)
-        }
+    // MCQMH: 「准备就绪时才显示」（个性化最底部开关，C++ 传 bootWaitReady 进来）。
+    // 开启时启动不弹封面窗，改由任务栏按钮 + 不定态进度当反馈；窗口由 C++ 先搬到屏幕外，
+    // 首帧渲染完成后再搬回屏幕中央。这里只留一个状态标记供 C++ 判断是否还没就绪。
+    // 不用 opacity/visible 来做：visible=false 不渲染（等不到首帧回调），
+    // opacity=0 会让窗口变成 layered window，DWM 圆角就没了。
+    property bool bootWaiting: (typeof bootWaitReady !== "undefined") ? bootWaitReady : false
 
+    readonly property var windowSettings: (typeof backend !== "undefined" && backend) ? backend.settings() : null
+    readonly property bool windowResizeEnabled: windowSettings ? windowSettings.windowResizeEnabled : false
+    property bool geometryReady: false
+    readonly property bool sizeOverride: Qt.application.arguments.indexOf("--ui-size") >= 0
+
+    // 默认尺寸沿用原先的 1100×720 及小屏适配，重置时使用当前屏幕。
+    function defaultWindowSize() {
+        var lw = screen ? Math.floor(screen.width) : 0
+        var lh = screen ? Math.floor(screen.height) : 0
+        return Qt.size(lw > 0 && lw < 1000 ? Math.max(minimumWidth, lw - 40) : 1100,
+                       lh > 0 && lh < 640 ? Math.max(minimumHeight, lh - 40) : 720)
+    }
+    function resetDefaultSize() {
+        geometryReady = false
+        saveWindowSizeTimer.stop()
+        var size = defaultWindowSize()
+        width = size.width
+        height = size.height
+        if (windowSettings && !sizeOverride) windowSettings.setSavedWindowSize(0, 0)
+        geometryReady = true
+    }
+    function scheduleWindowSizeSave() {
+        if (geometryReady && windowResizeEnabled && !sizeOverride && visibility === Window.Windowed)
+            saveWindowSizeTimer.restart()
+    }
+    onWidthChanged: scheduleWindowSizeSave()
+    onHeightChanged: scheduleWindowSizeSave()
+    onClosing: if (saveWindowSizeTimer.running && windowSettings) {
+        saveWindowSizeTimer.stop()
+        windowSettings.setSavedWindowSize(width, height)
+    }
+    Timer {
+        id: saveWindowSizeTimer
+        interval: 350
+        onTriggered: if (appWindow.windowSettings)
+            appWindow.windowSettings.setSavedWindowSize(appWindow.width, appWindow.height)
+    }
+
+    Component.onCompleted: {
+        var size = appWindow.defaultWindowSize()
+        appWindow.width = size.width
+        appWindow.height = size.height
+        if (appWindow.windowSettings && appWindow.windowSettings.savedWindowWidth > 0
+                && appWindow.windowSettings.savedWindowHeight > 0) {
+            var screenWidth = appWindow.screen ? appWindow.screen.width : appWindow.windowSettings.savedWindowWidth
+            var screenHeight = appWindow.screen ? appWindow.screen.height : appWindow.windowSettings.savedWindowHeight
+            appWindow.width = Math.max(appWindow.minimumWidth, Math.min(screenWidth, appWindow.windowSettings.savedWindowWidth))
+            appWindow.height = Math.max(appWindow.minimumHeight, Math.min(screenHeight, appWindow.windowSettings.savedWindowHeight))
+        }
         var args = Qt.application.arguments
         var i = args.indexOf("--ui-size")
-        if (i < 0 || i + 1 >= args.length) return
-        var parts = args[i + 1].toLowerCase().split("x")
-        if (parts.length !== 2) return
-        var w = parseInt(parts[0], 10)
-        var h = parseInt(parts[1], 10)
-        if (isNaN(w) || isNaN(h) || w <= 0 || h <= 0) return
-        appWindow.width = w
-        appWindow.height = h
-        console.info("[ui] window size ->", appWindow.width, "x", appWindow.height)
+        if (i >= 0 && i + 1 < args.length) {
+            var parts = args[i + 1].toLowerCase().split("x")
+            if (parts.length === 2) {
+                var w = parseInt(parts[0], 10)
+                var h = parseInt(parts[1], 10)
+                if (w > 0 && h > 0) { appWindow.width = w; appWindow.height = h }
+            }
+        }
+        appWindow.geometryReady = true
     }
 
     StageShell {
         anchors.fill: parent
         hostWindow: appWindow
+    }
+
+    // MCQMH: 无边框窗口的边缘拖动缩放（放在最上层，只占 8/13px 的热区）
+    ResizeFrame {
+        anchors.fill: parent
+        hostWindow: appWindow
+        enabled: appWindow.windowResizeEnabled
+        visible: enabled
+        z: 9000
     }
 
     // 启动动画（方案 A）。盖在外壳上面，首帧上屏后自己演完、自己隐藏。

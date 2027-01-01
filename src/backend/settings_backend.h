@@ -31,6 +31,18 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool embeddedLoginEnabled READ embeddedLoginEnabled WRITE setEmbeddedLoginEnabled NOTIFY embeddedLoginChanged)
     Q_PROPERTY(int languageIndex READ languageIndex WRITE setLanguageIndex NOTIFY languageChanged)
     Q_PROPERTY(bool languageChanged READ isLanguageChanged NOTIFY languageChanged)
+    // MCQMH: 隐藏赞助入口（侧栏「赞助」项 + 关于页赞助区块）
+    Q_PROPERTY(bool sponsorHidden READ sponsorHidden WRITE setSponsorHidden NOTIFY generalSettingsChanged)
+    // MCQMH: 隐藏侧栏「使用指南」（帮助文档）入口
+    Q_PROPERTY(bool helpHidden READ helpHidden WRITE setHelpHidden NOTIFY generalSettingsChanged)
+    // MCQMH: 准备就绪时才显示（个性化最底部的启动期开关）
+    Q_PROPERTY(bool showWhenReady READ showWhenReady WRITE setShowWhenReady NOTIFY generalSettingsChanged)
+    // MCQMH: 侧栏收缩（图标轨道）；点侧栏品牌图标也能切换，两处共用一个值
+    Q_PROPERTY(bool sideFolded READ sideFolded WRITE setSideFolded NOTIFY generalSettingsChanged)
+    Q_PROPERTY(bool windowResizeEnabled READ windowResizeEnabled WRITE setWindowResizeEnabled NOTIFY generalSettingsChanged)
+    Q_PROPERTY(bool modInstanceMatchingEnabled READ modInstanceMatchingEnabled WRITE setModInstanceMatchingEnabled NOTIFY generalSettingsChanged)
+    Q_PROPERTY(int savedWindowWidth READ savedWindowWidth NOTIFY savedWindowSizeChanged)
+    Q_PROPERTY(int savedWindowHeight READ savedWindowHeight NOTIFY savedWindowSizeChanged)
     Q_PROPERTY(QString customBgPath READ customBgPath WRITE setCustomBgPath NOTIFY customBgChanged)
     Q_PROPERTY(qreal cropX READ cropX WRITE setCropX NOTIFY customBgChanged)
     Q_PROPERTY(qreal cropY READ cropY WRITE setCropY NOTIFY customBgChanged)
@@ -201,6 +213,55 @@ public:
     Q_INVOKABLE QVariantMap deleteVersion(const QString& versionId);
     bool embeddedLoginEnabled() const { return m_embeddedLoginEnabled; }
     Q_INVOKABLE void setEmbeddedLoginEnabled(bool v);
+    // MCQMH: 隐藏赞助入口（用户可在设置→关于里自行隐藏/恢复）
+    bool sponsorHidden() const { return m_sponsorHidden; }
+    Q_INVOKABLE void setSponsorHidden(bool v) {
+        if (m_sponsorHidden == v) return;
+        m_sponsorHidden = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
+    // MCQMH: 准备就绪时才显示（启动期设置：只影响下一次启动，运行期改不改都不动当前窗口）
+    bool showWhenReady() const { return m_showWhenReady; }
+    Q_INVOKABLE void setShowWhenReady(bool v) {
+        if (m_showWhenReady == v) return;
+        m_showWhenReady = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
+    // MCQMH: 侧栏收缩（个性化的开关 ↔ 点侧栏品牌图标，双向同步同一个值）
+    bool sideFolded() const { return m_sideFolded; }
+    Q_INVOKABLE void setSideFolded(bool v) {
+        if (m_sideFolded == v) return;
+        m_sideFolded = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
+    bool windowResizeEnabled() const { return m_windowResizeEnabled; }
+    Q_INVOKABLE void setWindowResizeEnabled(bool v) {
+        if (m_windowResizeEnabled == v) return;
+        m_windowResizeEnabled = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
+    bool modInstanceMatchingEnabled() const { return m_modInstanceMatchingEnabled; }
+    Q_INVOKABLE void setModInstanceMatchingEnabled(bool v) {
+        if (m_modInstanceMatchingEnabled == v) return;
+        m_modInstanceMatchingEnabled = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
+    int savedWindowWidth() const { return m_savedWindowWidth; }
+    int savedWindowHeight() const { return m_savedWindowHeight; }
+    Q_INVOKABLE void setSavedWindowSize(int width, int height);
+    // MCQMH: 隐藏侧栏「使用指南」入口（用户可在设置→关于里自行隐藏/恢复）
+    bool helpHidden() const { return m_helpHidden; }
+    Q_INVOKABLE void setHelpHidden(bool v) {
+        if (m_helpHidden == v) return;
+        m_helpHidden = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
     int languageIndex() const { return m_languageIndex; }
     Q_INVOKABLE void setLanguageIndex(int idx);
     bool isLanguageChanged() const { return m_languageIndex != m_launchLanguageIndex; }
@@ -331,6 +392,7 @@ signals:
     void javaReadyChanged();
     void memorySettingsChanged();
     void generalSettingsChanged();
+    void savedWindowSizeChanged();
     void gameDirChanged();
     void embeddedLoginChanged();
 
@@ -412,6 +474,18 @@ private:
     bool m_javaReady = false;
     QString m_gameDir;
     bool m_embeddedLoginEnabled = false;
+    // MCQMH: 隐藏赞助入口
+    bool m_sponsorHidden = false;
+    // MCQMH: 隐藏侧栏「使用指南」入口
+    bool m_helpHidden = false;
+    // MCQMH: 准备就绪时才显示（启动时不弹 Logo 封面窗）
+    bool m_showWhenReady = false;
+    // MCQMH: 侧栏是否收成图标轨道
+    bool m_sideFolded = false;
+    bool m_windowResizeEnabled = false;
+    bool m_modInstanceMatchingEnabled = true;
+    int m_savedWindowWidth = 0;
+    int m_savedWindowHeight = 0;
 
     int m_languageIndex = 0;
     int m_launchLanguageIndex = 0;

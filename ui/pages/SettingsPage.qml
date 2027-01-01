@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// 全局设置（全屏页）—— 顶栏 + 左栏七项 + 内容区
+// 全局设置（全屏页）—— 顶栏 + 左栏六项 + 内容区
 //
 // 与版本设置页同一套壳：侧栏收起、页面右滑入、左栏选中胶囊整块滑动。
 // 语义区别：这里改的是「全局默认值」，单个版本在版本设置页里选「独立配置」才覆盖它。
@@ -23,7 +23,6 @@ Item {
         { k: "java",       label: qsTr("Java 与内存"),  icon: "cpu",      desc: qsTr("启动游戏用的 Java 运行时，以及所有版本默认分配的堆内存。") },
         { k: "launch",     label: qsTr("启动"),         icon: "play",     desc: qsTr("所有版本的默认启动参数。单个版本可在版本设置里覆盖这里任意一项。") },
         { k: "download",   label: qsTr("下载"),         icon: "download", desc: qsTr("版本文件与资源列表的来源、并发与限速。") },
-        { k: "advanced",   label: qsTr("高级"),         icon: "settings", desc: qsTr("实验性开关。") },
         { k: "appearance", label: qsTr("外观"),         icon: "palette",  desc: qsTr("配色方案与启动页图片。") },
         { k: "about",      label: qsTr("关于"),         icon: "info",     desc: qsTr("版本信息、许可，以及这个启动器背后的每一个名字。") }
     ]
@@ -44,7 +43,6 @@ Item {
         if (k === "java")       return javaComp
         if (k === "launch")     return launchComp
         if (k === "download")   return downloadComp
-        if (k === "advanced")   return advancedComp
         if (k === "appearance") return appearanceComp
         if (k === "about")      return aboutComp
         return generalComp
@@ -334,7 +332,6 @@ Item {
     Component { id: javaComp;       SetJavaPane       { toast: page.toast; onBusyChanged: page.busy = busy } }
     Component { id: launchComp;     SetLaunchPane     { toast: page.toast } }
     Component { id: downloadComp;   SetDownloadPane   { toast: page.toast } }
-    Component { id: advancedComp;   SetAdvancedPane   { toast: page.toast } }
     Component { id: appearanceComp; SetAppearancePane { toast: page.toast } }
     Component { id: aboutComp;      SetAboutPane      { toast: page.toast } }
 }

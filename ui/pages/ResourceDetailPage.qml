@@ -70,6 +70,16 @@ Item {
     property var dlQueue: []
     property var pendingJob: null
     property var pendingModpackInstall: null
+    // 每次筛选持有独立编号，离页、切换文件或重新筛选后忽略旧结果。
+    property var pendingModInstall: null
+    property var modInstallTargets: []
+    property int modInstallIndex: -1
+    property int modMatchId: 0
+    property bool modMatchBusy: false
+    property var validatingTarget: null
+    property string modMatchError: ""
+    readonly property bool modInstanceMatchingEnabled: !page.b || !page.b.settings()
+        || page.b.settings().modInstanceMatchingEnabled
     property string modpackInstallName: ""
     property string modpackInstallNameError: ""
     property string modpackInstallError: ""
@@ -105,6 +115,7 @@ Item {
         else {
             page.revealStep = 0
             if (modpackNamePopup) modpackNamePopup.close()
+            page.cancelModInstall()
         }
     }
     Timer {
@@ -170,12 +181,19 @@ Item {
                                            && currentFile.id !== latest.id
 
     // 换资源必须清掉选择：否则旧 id 会带到下一个资源的详情页
-    onSlugChanged: { page.pickedId = ""; page.showOld = false }
+    onSlugChanged: { page.pickedId = ""; page.showOld = false; page.cancelModInstall() }
+    onSelGameChanged: if (page.pendingModInstall) page.cancelModInstall()
+    onSelLoaderChanged: if (page.pendingModInstall) page.cancelModInstall()
 
     // 换文件时让主卡文字轻闪一下：值本身是瞬间变的，用户很难注意到「我换到另一个版本了」。
     // 与项目其它「内容更新」同款手法：opacity 变低再回升，一段 durFast 就够，不做花哨的位移动画。
     property bool fileFlash: false
-    onCurrentFileChanged: { page.fileFlash = true; fileFlashTimer.restart() }
+    onCurrentFileChanged: {
+        page.fileFlash = true
+        fileFlashTimer.restart()
+        if (page.pendingModInstall && (!page.currentFile || page.currentFile.url !== page.pendingModInstall.url))
+            page.cancelModInstall()
+    }
     Timer { id: fileFlashTimer; interval: Theme.durFast; onTriggered: page.fileFlash = false }
     readonly property int reqCount: {
         var n = 0
@@ -197,6 +215,7 @@ Item {
 
     onItemChanged: {
         if (modpackNamePopup) modpackNamePopup.close()
+        if (page.pendingModInstall) page.cancelModInstall()
         Qt.callLater(page.loadVersions)
     }
     Component.onCompleted: if (slug.length > 0) Qt.callLater(page.loadVersions)
@@ -418,6 +437,7 @@ Item {
     Connections {
         target: page.b
         enabled: page.b !== null
+        function onModInstallTargetsReady(requestId, targets) { page.acceptModInstallTargets(requestId, targets) }
         function onModVersionsPartial(s, vers, details) { page.applyVersions(s, vers, details) }
         function onShaderVersionsPartial(s, vers, details) { page.applyVersions(s, vers, details) }
         function onResourcepackVersionsPartial(s, vers, details) { page.applyVersions(s, vers, details) }
@@ -692,6 +712,114 @@ Item {
             return
         }
         page.downloadFiles()
+    }
+
+    function targetLabel(target) {
+        var loader = target.loaderType || qsTr("原版")
+        if (target.loaderVersion) loader += " " + target.loaderVersion
+        return target.id + " (" + target.mcVersion + " + " + loader + ")"
+    }
+
+    function cancelModInstall() {
+        page.modMatchId++
+        page.modMatchBusy = false
+        page.pendingModInstall = null
+        page.validatingTarget = null
+        page.modInstallTargets = []
+        page.modInstallIndex = -1
+        page.modMatchError = ""
+        if (modInstallPopup && modInstallPopup.visible) modInstallPopup.close()
+    }
+
+    function requestModInstall(withDependencies) {
+        if (!page.b || page.modMatchBusy || page.pendingModInstall) return
+        var v = page.currentFile
+        if (!v || !v.url) { page.status = qsTr("该组合没有可下载文件"); return }
+        var includeDeps = withDependencies !== false
+        if (!page.modInstanceMatchingEnabled) {
+            if (includeDeps) page.downloadFiles()
+            else page.installLatest()
+            return
+        }
+        if (includeDeps && page.depsLoading) { page.status = qsTr("前置还在解析，请稍候"); return }
+        page.pendingModInstall = { url: v.url, game: page.selGame, loader: page.selLoader,
+                                   includeDeps: includeDeps }
+        page.modMatchError = ""
+        page.modInstallTargets = []
+        page.modInstallIndex = -1
+        page.modMatchBusy = true
+        if (targetSelect) targetSelect.currentIndex = -1
+        // 弹窗立即打开，筛选进度显示在弹窗里；详情页不再出现筛选状态。
+        if (!modInstallPopup.visible) modInstallPopup.open()
+        page.b.requestModInstallTargets(++page.modMatchId, page.selGame, page.selLoader)
+    }
+
+    function acceptModInstallTargets(requestId, targets) {
+        if (requestId !== page.modMatchId || !page.pendingModInstall) return
+        page.modMatchBusy = false
+        if (!page.currentFile || page.currentFile.url !== page.pendingModInstall.url
+                || page.selGame !== page.pendingModInstall.game || page.selLoader !== page.pendingModInstall.loader) {
+            page.cancelModInstall()
+            return
+        }
+        if (page.validatingTarget) {
+            var selected = page.validatingTarget
+            page.validatingTarget = null
+            for (var i = 0; i < targets.length; ++i) {
+                var target = targets[i]
+                if (target.id === selected.id && target.modsDir === selected.modsDir) {
+                    var includeDeps = page.pendingModInstall.includeDeps
+                    page.cancelModInstall()
+                    page.installToModsDir(target, includeDeps)
+                    return
+                }
+            }
+            page.modMatchError = qsTr("所选实例已失效，请重新选择或另存为。")
+        }
+        page.modInstallTargets = targets || []
+        page.modInstallIndex = -1
+        if (targetSelect) targetSelect.currentIndex = -1
+        if (!modInstallPopup.visible) modInstallPopup.open()
+    }
+
+    function confirmModInstall() {
+        if (!page.pendingModInstall || page.modMatchBusy
+                || page.modInstallIndex < 0 || page.modInstallIndex >= page.modInstallTargets.length) return
+        // 确认前再次核对磁盘和活动目录，不能把选择时有效、现已删除或改变的实例当目标。
+        page.validatingTarget = page.modInstallTargets[page.modInstallIndex]
+        page.modMatchBusy = true
+        page.b.requestModInstallTargets(++page.modMatchId, page.pendingModInstall.game, page.pendingModInstall.loader)
+    }
+
+    function saveModAs() {
+        if (!page.pendingModInstall || page.modMatchBusy) return
+        var includeDeps = page.pendingModInstall.includeDeps
+        page.cancelModInstall()
+        if (includeDeps) page.downloadFiles()
+        else page.installLatest()
+    }
+
+    // 装进所选实例的 mods/，沿用批量队列及目标查重；首次安装会由下载器创建目录。
+    function installToModsDir(target, includeDeps) {
+        page.submitted = 0
+        page.missedDeps = []
+        page.skippedExisting = 0
+        page.skippedNames = []
+        page.droppedDups = 0
+        page.dialogBusy = false
+        page.dlQueue = []
+        page.pendingJob = null
+        if (includeDeps && page.depsLoading) { page.status = qsTr("前置还在解析，请稍候"); return }
+        var jobs = page.buildJobs()
+        if (!includeDeps) jobs = jobs.slice(0, 1)
+        if (jobs.length === 0) { page.status = qsTr("该组合没有可下载文件"); return }
+        page.planJobs = jobs
+        page.planTotal = jobs.length
+        page.batchMode = true
+        page.targetDir = target.modsDir
+        page.lastDir = target.gameDir
+        page.status = qsTr("正在安装到 %1").arg(page.targetLabel(target))
+        page.startPlan()
     }
 
     function installModpack() {
@@ -1097,6 +1225,175 @@ Item {
         }
     }
 
+    // 筛选完成后显示所有匹配的实例，用户明确选择安装目标。
+    Popup {
+        id: modInstallPopup
+        parent: page
+        anchors.centerIn: parent
+        width: Math.min(450, Math.max(0, page.width - 32))
+        modal: true
+        focus: true
+        padding: 0
+        closePolicy: Popup.CloseOnEscape
+        onClosed: if (page.pendingModInstall) page.cancelModInstall()
+        transformOrigin: Item.Center
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.durBase; easing.type: Theme.easeEnter }
+                NumberAnimation { property: "scale"; from: 0.96; to: 1; duration: Theme.durBase; easing.type: Theme.easeEnter }
+            }
+        }
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Theme.durFast; easing.type: Theme.easeExit }
+                NumberAnimation { property: "scale"; from: 1; to: 0.98; duration: Theme.durFast; easing.type: Theme.easeExit }
+            }
+        }
+        background: Rectangle {
+            radius: Theme.rMd
+            color: Theme.bgCard2
+            border.width: 1
+            border.color: Theme.line2
+        }
+        contentItem: Column {
+            width: modInstallPopup.width
+            padding: 18
+            spacing: 12
+
+            Text {
+                text: qsTr("要安装此 Mod 吗？")
+                color: Theme.fg
+                font.family: Theme.fontFamily
+                font.pixelSize: 14
+                font.weight: Font.DemiBold
+            }
+
+            Row {
+                spacing: 12
+                width: parent.width - 36
+
+                Rectangle {
+                    width: 44
+                    height: 44
+                    radius: Theme.rSm
+                    color: Theme.bgInput
+                    clip: true
+                    Image {
+                        anchors.fill: parent
+                        visible: (page.item.icon || "").length > 0
+                        source: page.item.icon || ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                    }
+                    Text {
+                        anchors.centerIn: parent
+                        visible: (page.item.icon || "").length === 0
+                        text: ((page.item.zh || page.item.title || "?").charAt(0) || "?").toUpperCase()
+                        color: Theme.fg3
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 18
+                        font.weight: Font.DemiBold
+                    }
+                }
+
+                Column {
+                    width: parent.width - 56
+                    spacing: 3
+                    Text {
+                        width: parent.width
+                        text: (page.item.zh && page.item.zh.length > 0) ? page.item.zh : (page.item.title || "")
+                        color: Theme.fg
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    Text {
+                        width: parent.width
+                        visible: text.length > 0
+                        text: page.item.desc || ""
+                        color: Theme.fg2
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 11
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+
+            Text {
+                width: parent.width - 36
+                height: 32
+                text: page.modMatchBusy
+                    ? (page.validatingTarget ? qsTr("正在核对所选实例…") : qsTr("正在筛选匹配的实例…"))
+                    : page.modMatchError.length > 0 ? page.modMatchError
+                    : page.modInstallTargets.length > 0 ? qsTr("找到 %1 个匹配实例，请选择安装目标。").arg(page.modInstallTargets.length)
+                    : qsTr("没有找到完整且匹配的实例，可以选择另存为。")
+                color: Theme.fg2
+                font.family: Theme.fontFamily
+                font.pixelSize: 12
+                wrapMode: Text.Wrap
+                verticalAlignment: Text.AlignVCenter
+            }
+            Item {
+                width: parent.width - 36
+                height: 34
+                SSelect {
+                    id: targetSelect
+                    anchors.fill: parent
+                    visible: page.modInstallTargets.length > 0
+                    enabled: visible && !page.modMatchBusy
+                    fallback: qsTr("选择实例")
+                    items: page.modInstallTargets.map(function(t) { return page.targetLabel(t) })
+                    currentIndex: -1
+                    onActivated: (index) => { page.modInstallIndex = index }
+                }
+            }
+            Text {
+                width: parent.width - 36
+                // 固定占位：选中实例后显示路径不能让弹窗高度变化，否则居中弹窗会跳动。
+                height: 30
+                text: page.modInstallIndex >= 0 && page.modInstallIndex < page.modInstallTargets.length
+                      ? qsTr("保存到 %1").arg(page.modInstallTargets[page.modInstallIndex].modsDir) : ""
+                color: Theme.fg3
+                font.family: Theme.fontFamily
+                font.pixelSize: 11
+                wrapMode: Text.WrapAnywhere
+                maximumLineCount: 2
+                elide: Text.ElideRight
+                verticalAlignment: Text.AlignTop
+                clip: true
+            }
+            Row {
+                spacing: 8
+                SButton {
+                    kind: 1
+                    height: 32
+                    radius: 2
+                    text: qsTr("取消")
+                    onClicked: page.cancelModInstall()
+                }
+                SButton {
+                    kind: 1
+                    height: 32
+                    radius: 2
+                    text: qsTr("另存为")
+                    enabled: !page.modMatchBusy
+                    onClicked: page.saveModAs()
+                }
+                SButton {
+                    kind: 0
+                    height: 32
+                    radius: 2
+                    text: qsTr("安装")
+                    enabled: !page.modMatchBusy && page.modInstallIndex >= 0 && page.modInstallIndex < page.modInstallTargets.length
+                    onClicked: page.confirmModInstall()
+                }
+            }
+        }
+    }
+
     FileDialog {
         id: saveDialog
         fileMode: FileDialog.SaveFile
@@ -1363,8 +1660,9 @@ Item {
                     implicitHeight: 38
                     text: page.kind === "modpack" ? qsTr("安装整合包")
                           : page.reqCount > 0 ? qsTr("下载 %1 个文件").arg(page.reqCount + 1) : qsTr("下载")
-                    enabled: page.currentFile !== null && (page.kind !== "modpack" || (page.b && !page.b.modpackBusy))
-                    onClicked: page.installAll()
+                    enabled: page.currentFile !== null && !page.modMatchBusy && (page.kind !== "modpack" || (page.b && !page.b.modpackBusy))
+                    // MCQMH: Mod 先弹安装确认（说清装到哪个实例），其余类型保持原流程
+                    onClicked: page.kind === "mod" ? page.requestModInstall(true) : page.installAll()
                 }
                 SButton {
                     visible: page.kind === "modpack"
@@ -1631,8 +1929,8 @@ Item {
                     radius: Theme.rSm
                     text: qsTr("下载")
                     visible: page.versionsError.length === 0
-                    enabled: page.currentFile !== null
-                    onClicked: page.installLatest()
+                    enabled: page.currentFile !== null && !page.modMatchBusy
+                    onClicked: page.kind === "mod" ? page.requestModInstall(false) : page.installLatest()
                 }
                 // 重试：复用 loadVersions（会清空 versions/versionsError 并重新发起请求）
                 Rectangle {

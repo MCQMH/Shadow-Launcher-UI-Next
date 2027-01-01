@@ -212,6 +212,7 @@ private:
     class AsyncVerifyWorker;
     QThread* m_verifyThread = nullptr;
     AsyncVerifyWorker* m_verifyWorkerObj = nullptr;
+    bool m_collectingVerify = false;
     int m_downloadFailedCount = 0;  // stored for logging after async verify
 };
 

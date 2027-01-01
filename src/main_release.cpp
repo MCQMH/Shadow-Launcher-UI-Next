@@ -32,6 +32,7 @@
 #include <QSurfaceFormat>
 #include <QTranslator>
 #include <QSettings>
+#include <QPointer>
 #include <memory>
 
 namespace {
@@ -82,6 +83,34 @@ private:
     }
 
     QQuickWindow* m_win = nullptr;
+};
+
+// MCQMH: 启动期任务栏占位窗（「准备就绪时才显示」开关打开时用）。
+//
+// 需求：开启后启动不弹 Logo 封面窗，但任务栏图标要立刻出现、下面带一条不定态进度，
+// 等加载完成才把主窗口显示出来。
+//
+// 为什么需要这个窗：任务栏按钮是 Windows 按"可见顶层窗口"建的，而这时主窗口还没
+// 创建（QML 还在 load）。所以先摆一个无边框、位置在屏幕外的小窗 —— 用户看不见，
+// 但任务栏会给它一个按钮，进度条就挂在它上面。主窗口首帧一到，它立刻撤掉。
+class BootTaskbarWindow : public QWidget
+{
+public:
+    BootTaskbarWindow()
+    {
+        // 不带 Qt::Tool（Tool 窗不进任务栏，那样就白摆了）
+        setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+        // 不要因为被创建就抢焦点：这扇窗只是任务栏按钮的载体
+        setAttribute(Qt::WA_ShowWithoutActivating, true);
+        // 尺寸别给 1x1：太小有些系统版本会当成"不值一个按钮"而不建任务栏项。
+        // 反正整窗在屏幕外，用户看不到它。
+        setFixedSize(160, 40);
+        setWindowTitle(QStringLiteral("Shadow Launcher"));
+        const QIcon ic = QApplication::windowIcon();
+        if (!ic.isNull()) setWindowIcon(ic);
+        // 整个搬到虚拟桌面之外：尺寸再小也别在屏幕边上留个像素
+        move(-32000, -32000);
+    }
 };
 
 } // namespace
@@ -237,6 +266,8 @@ private:
 #include "utils/logger.h"
 #include "version.h"   // 2026-08-15：SHADOW_DISPLAY_VERSION（原 CMake 宏，现头文件）
 #include "backend/shadow_backend.h"
+#include "backend/win_notify.h"
+#include "backend/win_taskbar.h"
 #include "backend/settings_backend.h"
 #include "backend/launch_backend.h"  // detachAllGames（退出时分离游戏进程）
 #include "ui_next/appearance_controller.h"
@@ -735,6 +766,17 @@ int main(int argc, char *argv[])
                           .arg(introEnabled ? QStringLiteral("true") : QStringLiteral("false"))
                           .arg(app.arguments().contains(QStringLiteral("--no-intro")) ? 1 : 0)
                           .arg(app.arguments().contains(QStringLiteral("--screenshot")) ? 1 : 0);
+
+    // MCQMH: 「准备就绪时才显示」（个性化里最底部那个开关，general/showWhenReady）。
+    // 打开后：不演封面窗（那块 SHADOW 字标就是用户口中的 Logo），改由任务栏按钮 +
+    // 不定态进度当启动反馈；主窗口一直存在但 opacity=0，等首帧渲染完成才显形。
+    // --no-intro / --screenshot 一律不启用：后者要窗口在屏幕里给截图用，前者是"别搞启动期花样"。
+    const bool readyGate = !app.arguments().contains(QStringLiteral("--no-intro"))
+                           && !app.arguments().contains(QStringLiteral("--screenshot"))
+                           && QSettings().value(QStringLiteral("general/showWhenReady"), false).toBool();
+    qCInfo(logApp) << QStringLiteral("[启动动画] 准备就绪才显示=%1（封面窗=%2）")
+                          .arg(readyGate ? QStringLiteral("开") : QStringLiteral("关"))
+                          .arg((introEnabled && !readyGate) ? QStringLiteral("显示") : QStringLiteral("不显示"));
     // ── 置顶/穿透自检（--ui-splash-hold[=ms]）──
     // 封面窗只存在 1.4~1.8s，人工根本来不及"点别的窗口"验证它挡不挡人。
     // 这个钩子把同一张画面单独留在屏幕上（不加载 QML、不碰用户数据、不写任何文件），
@@ -768,7 +810,7 @@ int main(int argc, char *argv[])
         QCoreApplication::processEvents(QEventLoop::AllEvents, 30);
     }
     SplashWindow *splash = nullptr;
-    if (introEnabled) {
+    if (introEnabled && !readyGate) {
         splash = new SplashWindow();
         // 淡入 140ms（内部自己泵事件循环）——show() 满不透明会让 SHADOW 硬蹦出来
         splash->fadeInAndShow(220);
@@ -788,6 +830,40 @@ int main(int argc, char *argv[])
                               .arg(splash->devicePixelRatioF());
         checkpoint(QStringLiteral("Splash shown"));
     }
+
+    // MCQMH: 准备就绪才显示 → 用任务栏按钮代替封面窗当启动反馈。
+    // 必须赶在 backend 构造 / engine.load() 之前：这两段会把主线程同步堵住 1.2s，
+    // 放到后面的话任务栏图标要等加载快结束才出现 —— 用户实测抱怨的正是这个。
+    QWidget* bootWin = nullptr;
+    WinTaskbarBackend* bootBar = nullptr;
+    if (readyGate) {
+        bootWin = new BootTaskbarWindow();
+        bootWin->show();
+        // 同封面窗：不泵一次事件循环，任务栏按钮要等阻塞结束才建出来
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 60);
+        bootBar = new WinTaskbarBackend(&app);
+        bootBar->attach(bootWin);
+        bootBar->setState(QStringLiteral("indeterminate"));
+        qCInfo(logApp) << QStringLiteral("[启动动画] 任务栏占位窗已上屏：图标已出现，进度=不定态");
+        checkpoint(QStringLiteral("Boot taskbar shown"));
+    }
+
+    // 收尾唯一入口：撤掉占位窗、清不定态进度。首帧到达和 8s 兜底都会走这里，
+    // bootDone 保证只执行一次（deleteLater 之后裸指针不能再碰）。
+    auto bootDone = std::make_shared<bool>(false);
+    auto finishBootGate = [bootWin, bootBar, bootDone]() {
+        if (*bootDone) return;
+        *bootDone = true;
+        if (bootBar) {
+            bootBar->clear();
+            bootBar->deleteLater();
+        }
+        if (bootWin) {
+            bootWin->hide();
+            bootWin->deleteLater();
+        }
+    };
+
     ShadowBackend* backend = new ShadowBackend(&app);
     checkpoint(QStringLiteral("ShadowBackend constructed"));
 
@@ -1035,8 +1111,18 @@ int main(int argc, char *argv[])
     // Expose backend and data directory to QML
     engine.rootContext()->setContextProperty("backend", backend);
     // 启动动画开关（标题栏之外唯一一个"启动期"上下文属性）：QML 用它决定要不要演 StartupIntro。
-    engine.rootContext()->setContextProperty("startupIntro", introEnabled);
+    engine.rootContext()->setContextProperty("startupIntro", introEnabled && !readyGate);
+    // MCQMH: 准备就绪才显示——QML 的窗口先按 opacity 0 待着（任务栏按钮已经在了），
+    // 首帧渲染完成后由 C++ 置回 false 才显形。
+    engine.rootContext()->setContextProperty("bootWaitReady", readyGate);
     engine.rootContext()->setContextProperty("dataDir", dataDir);
+    // MCQMH: Windows 系统通知（安装开始 / 出错 / 成功）。非 Windows 上这个对象照样存在，
+    // available() 返回 false，QML 侧调用后静默跳过，不写平台分支。
+    WinNotifyBackend* winNotify = new WinNotifyBackend(&app);
+    engine.rootContext()->setContextProperty("winNotify", winNotify);
+    // MCQMH: 任务栏进度条（下载/安装时任务栏按钮上显示百分比）
+    WinTaskbarBackend* winTaskbar = new WinTaskbarBackend(&app);
+    engine.rootContext()->setContextProperty("winTaskbar", winTaskbar);
     engine.addImportPath(QStringLiteral("qrc:/qt/qml"));
 
     // Pass engine reference for language hot-switch
@@ -1057,7 +1143,8 @@ int main(int argc, char *argv[])
     // Set target window + measure first frame render
     QElapsedTimer* pStartupTimer = &startupTimer;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreated,
-        &app, [taskbarFilter, pStartupTimer, ssServer, splash, backend, crashAlertObj](QObject* obj, const QUrl&) {
+        &app, [taskbarFilter, pStartupTimer, ssServer, splash, backend, crashAlertObj,
+               finishBootGate, readyGate](QObject* obj, const QUrl&) {
             QQuickWindow* win = qobject_cast<QQuickWindow*>(obj);
             if (!win) return;
 
@@ -1082,6 +1169,14 @@ int main(int argc, char *argv[])
             // 交接那一刻字标就会「跳一下」。直接搬到封面窗的位置上。
             if (splash && splash->isVisible())
                 win->setPosition(splash->x(), splash->y());
+            // MCQMH: 「准备就绪才显示」——先把窗口整块搬到屏幕外，用户看不见；
+            // 窗口仍是可见窗口，任务栏按钮在、QML 照常渲染（首帧回调才到得了）。
+            // 首帧回调里再把它搬回屏幕中央（见下面 frameSwapped）。
+            if (readyGate) {
+                win->setPosition(-win->width() - 400, -400);
+                qCInfo(logApp) << QStringLiteral("[启动动画] 主窗口先移到屏幕外 %1,%2，等首帧再搬回")
+                                      .arg(win->x()).arg(win->y());
+            }
             qCInfo(logApp) << QStringLiteral("[启动动画] 主窗口 rect=%1,%2 %3x%4 dpr=%5")
                                   .arg(win->x()).arg(win->y())
                                   .arg(win->width()).arg(win->height())
@@ -1125,16 +1220,49 @@ int main(int argc, char *argv[])
                 GetWindowLongPtrW(hwnd, GWL_STYLE) | WS_SYSMENU | WS_MINIMIZEBOX);
             // Measure first frame render
             QObject::connect(win, &QQuickWindow::frameSwapped,
-                win, [pStartupTimer, obj, splash]() {
+                win, [pStartupTimer, obj, splash, finishBootGate]() {
                     qCInfo(logApp) << QStringLiteral("首帧渲染完成");
                     // 启动动画必须等到这一刻才开演：首帧之前 QML 还在同步构建，
                     // 那时候启动动画会被卡在半路，等窗口出来时已经演完了。
                     if (obj) obj->setProperty("firstFrame", true);
+                    // MCQMH: 「准备就绪才显示」——首帧到手才算就绪：窗口搬回屏幕中央 + 撤掉占位窗。
+                    // 顺序不能反：先让窗口回到屏幕里并显形，再撤占位窗，任务栏按钮才不会"空一下"。
+                    if (obj && obj->property("bootWaiting").toBool()) {
+                        if (auto* gateWin = qobject_cast<QQuickWindow*>(obj)) {
+                            QScreen* scr = gateWin->screen();
+                            const QRect g = scr ? scr->availableGeometry() : QRect(0, 0, 1920, 1080);
+                            gateWin->setPosition(g.center() - QPoint(gateWin->width() / 2,
+                                                                     gateWin->height() / 2));
+                            qCInfo(logApp) << QStringLiteral("[启动动画] 首帧到位，主窗口搬回屏幕中央 %1,%2")
+                                                  .arg(gateWin->x()).arg(gateWin->y());
+                        }
+                        obj->setProperty("bootWaiting", false);
+                    }
+                    finishBootGate();
                     // 封面窗直接关，不做淡出：此时 StartupIntro 的底板是不透明的，两画面一致，
                     // 关掉看不出变化；反过来做淡出，会在界面已经显形之后留一团半透明的字标浮在上面。
                     if (splash)
                         QTimer::singleShot(30, splash, [splash]() { splash->close(); });
                 }, Qt::SingleShotConnection);
+
+            // MCQMH: 「准备就绪才显示」的兜底。首帧迟迟不来（QML 出错 / 显卡驱动卡住）时
+            // 窗口会一直停在屏幕外 —— 那就等于程序根本没界面。8 秒后强制搬回来并收掉占位窗。
+            if (readyGate) {
+                QPointer<QObject> gateGuard(obj);
+                QTimer::singleShot(8000, win, [gateGuard, finishBootGate]() {
+                    if (!gateGuard) return;
+                    if (!gateGuard->property("bootWaiting").toBool()) return;   // 已经正常显形
+                    qCWarning(logApp) << QStringLiteral("[启动动画] 8s 未见首帧，强制显示主窗口");
+                    if (auto* gateWin = qobject_cast<QQuickWindow*>(gateGuard.data())) {
+                        QScreen* scr = gateWin->screen();
+                        const QRect g = scr ? scr->availableGeometry() : QRect(0, 0, 1920, 1080);
+                        gateWin->setPosition(g.center() - QPoint(gateWin->width() / 2,
+                                                                 gateWin->height() / 2));
+                    }
+                    gateGuard->setProperty("bootWaiting", false);
+                    finishBootGate();
+                });
+            }
         }, Qt::QueuedConnection);
 
     // Release mode: always load from precompiled qrc

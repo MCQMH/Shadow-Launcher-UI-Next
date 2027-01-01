@@ -2096,6 +2096,62 @@
         <translation>%1：%2，已略過</translation>
     </message>
 
+    <message>
+        <source>要安装此 Mod 吗？</source>
+        <translation>要安裝此 Mod 嗎？</translation>
+    </message>
+    <message>
+        <source>正在安装到 %1</source>
+        <translation>正在安裝到 %1</translation>
+    </message>
+    <message>
+        <source>安装</source>
+        <translation>安裝</translation>
+    </message>
+    <message>
+        <source>原版</source>
+        <translation>原版</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="724"/>
+        <source>正在筛选匹配的实例…</source>
+        <translation>正在篩選符合的實例…</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="777"/>
+        <source>所选实例已失效，请重新选择或另存为。</source>
+        <translation>所選實例已失效，請重新選擇或另存新檔。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="1327"/>
+        <source>正在核对所选实例…</source>
+        <translation>正在確認所選實例…</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="1329"/>
+        <source>找到 %1 个匹配实例，请选择安装目标。</source>
+        <translation>找到 %1 個符合的實例，請選擇安裝目標。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="1330"/>
+        <source>没有找到完整且匹配的实例，可以选择另存为。</source>
+        <translation>沒有找到完整且符合的實例，可以選擇另存新檔。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="1341"/>
+        <source>选择实例</source>
+        <translation>選擇實例</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="1349"/>
+        <source>保存到 %1</source>
+        <translation>儲存至 %1</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="1368"/>
+        <source>另存为</source>
+        <translation>另存新檔</translation>
+    </message>
 </context>
 <context>
     <name>ResourcePage</name>
@@ -2482,23 +2538,91 @@
         <source>感谢 爱发电用户_Wa3G 为本启动器赞助了19元！</source>
         <translation>感謝 愛發電用戶_Wa3G 為本啟動器贊助了19元！</translation>
     </message>
-</context>
-<context>
-    <name>SetAdvancedPane</name>
     <message>
-        <location filename="../ui/pages/SetAdvancedPane.qml" line="32"/>
-        <source>启动器</source>
-        <translation>啟動器</translation>
+        <source>隐藏赞助入口</source>
+        <translation>隱藏贊助入口</translation>
     </message>
     <message>
-        <location filename="../ui/pages/SetAdvancedPane.qml" line="37"/>
-        <source>启动器内嵌登录</source>
-        <translation>啟動器內嵌登入</translation>
+        <source>赞助入口已隐藏</source>
+        <translation>贊助入口已隱藏</translation>
     </message>
     <message>
-        <location filename="../ui/pages/SetAdvancedPane.qml" line="38"/>
-        <source>在启动器窗口内完成微软登录，不弹系统浏览器</source>
-        <translation>在啟動器視窗內完成微軟登入，不彈出系統瀏覽器</translation>
+        <source>侧栏的「赞助」项已不显示，随时可以在这里恢复。</source>
+        <translation>側欄的「贊助」項已不顯示，隨時可以在這裡恢復。</translation>
+    </message>
+    <message>
+        <source>隐藏侧栏的「赞助」项与这里的赞助区块。</source>
+        <translation>隱藏側欄的「贊助」項與這裡的贊助區塊。</translation>
+    </message>
+    <message>
+        <source>恢复</source>
+        <translation>恢復</translation>
+    </message>
+    <message>
+        <source>隐藏</source>
+        <translation>隱藏</translation>
+    </message>
+    <message>
+        <source>真要隐藏吗？</source>
+        <translation>真要隱藏嗎？</translation>
+    </message>
+    <message>
+        <source>已隐藏赞助入口，可在设置里恢复</source>
+        <translation>已隱藏贊助入口，可在設定裡恢復</translation>
+    </message>
+    <message>
+        <source>已恢复赞助入口</source>
+        <translation>已恢復贊助入口</translation>
+    </message>
+    <message>
+        <source>侧栏入口</source>
+        <translation>側欄入口</translation>
+    </message>
+    <message>
+        <source>隐藏使用指南入口</source>
+        <translation>隱藏使用指南入口</translation>
+    </message>
+    <message>
+        <source>使用指南入口已隐藏</source>
+        <translation>使用指南入口已隱藏</translation>
+    </message>
+    <message>
+        <source>侧栏的「帮助文档」项已不显示，随时可以在这里恢复。</source>
+        <translation>側欄的「說明文件」項目已不顯示，隨時可以在這裡還原。</translation>
+    </message>
+    <message>
+        <source>隐藏侧栏的「帮助文档」（使用指南）项。</source>
+        <translation>隱藏側欄的「說明文件」（使用指南）項目。</translation>
+    </message>
+    <message>
+        <source>已恢复使用指南入口</source>
+        <translation>已還原使用指南入口</translation>
+    </message>
+    <message>
+        <source>已隐藏使用指南入口，可在设置里恢复</source>
+        <translation>已隱藏使用指南入口，可在設定裡還原</translation>
+    </message>
+    <message>
+        <source>使用指南将从侧栏上隐藏。</source>
+        <translation>使用指南將從側欄上隱藏。</translation>
+    </message>
+    <message>
+        <source>继续</source>
+        <translation>繼續</translation>
+    </message>
+    <message>
+        <source>如果觉得启动器不错，也可以支持一下作者老大，毕竟作者老大为启动器付出很多，很辛苦的 &gt;_&lt;</source>
+        <translation>如果覺得啟動器不錯，也可以支持一下作者老大，畢竟作者老大為啟動器付出很多，很辛苦的 &gt;_&lt;</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAboutPane.qml" line="415"/>
+        <source>算了</source>
+        <translation>算了</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/SetAboutPane.qml" line="477"/>
+        <source>取消</source>
+        <translation>取消</translation>
     </message>
 </context>
 <context>
@@ -3134,16 +3258,6 @@
         <location filename="../ui/pages/SettingsPage.qml" line="25"/>
         <source>版本文件与资源列表的来源、并发与限速。</source>
         <translation>版本檔案與資源清單的來源、並行與限速。</translation>
-    </message>
-    <message>
-        <location filename="../ui/pages/SettingsPage.qml" line="26"/>
-        <source>高级</source>
-        <translation>進階</translation>
-    </message>
-    <message>
-        <location filename="../ui/pages/SettingsPage.qml" line="26"/>
-        <source>实验性开关。</source>
-        <translation>實驗性開關。</translation>
     </message>
     <message>
         <location filename="../ui/pages/SettingsPage.qml" line="27"/>
@@ -8510,6 +8624,21 @@
         <source>赞助</source>
         <translation>贊助</translation>
     </message>
+    <message>
+        <location filename="../ui/SideBar.qml" line="186"/>
+        <source>收起侧栏</source>
+        <translation>收起側欄</translation>
+    </message>
+    <message>
+        <location filename="../ui/SideBar.qml" line="186"/>
+        <source>展开侧栏</source>
+        <translation>展開側欄</translation>
+    </message>
+    <message>
+        <location filename="../ui/SideBar.qml" line="80"/>
+        <source>实验性功能</source>
+        <translation>實驗性功能</translation>
+    </message>
 </context>
 <context>
     <name>StagePage</name>
@@ -8812,6 +8941,31 @@
         <location filename="../ui/StageShell.qml" line="1177"/>
         <source>这里不接受这种文件</source>
         <translation>這裡不接受這種檔案</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>开始安装</source>
+        <translation>開始安裝</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>成功</source>
+        <translation>成功</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>%1 现在可用</source>
+        <translation>%1 現在可用</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>安装Minecraft时出错</source>
+        <translation>安裝Minecraft時發生錯誤</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>回到 Shadow Launcher 以了解详细信息</source>
+        <translation>回到 Shadow Launcher 以了解詳細資訊</translation>
     </message>
 </context>
 <context>
@@ -11343,6 +11497,94 @@
     <message>
         <source>开始安装</source>
         <translation>開始安裝</translation>
+    </message>
+</context>
+<context>
+    <name>ExperimentalPage</name>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="29"/>
+        <source>实验性功能</source>
+        <translation>實驗性功能</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="59"/>
+        <source>窗口与界面</source>
+        <translation>視窗與介面</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="62"/>
+        <source>可调整外边框</source>
+        <translation>可調整外邊框</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="63"/>
+        <source>允许拖动窗口四边及四角调整大小。关闭后保留当前尺寸。</source>
+        <translation>允許拖曳視窗四邊及四角調整大小。關閉後保留目前尺寸。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="71"/>
+        <source>窗口大小</source>
+        <translation>視窗大小</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="72"/>
+        <source>当前：%1 × %2</source>
+        <translation>目前：%1 × %2</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="76"/>
+        <source>重置大小</source>
+        <translation>重設大小</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="84"/>
+        <source>折叠侧栏</source>
+        <translation>收合側欄</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="85"/>
+        <source>将侧栏收成图标轨道。也可以点击侧栏顶部的品牌图标切换。</source>
+        <translation>將側欄收合至只顯示圖示。也可以點擊側欄頂端的品牌圖示切換。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="95"/>
+        <source>下载与安装</source>
+        <translation>下載與安裝</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="99"/>
+        <source>Mod 实例匹配</source>
+        <translation>Mod 實例比對</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="100"/>
+        <source>下载 Mod 时筛选兼容的已安装实例，选择目标实例或另存为。关闭后直接另存为。</source>
+        <translation>下載 Mod 時篩選相容的已安裝實例，選擇目標實例或另存新檔。關閉後直接另存新檔。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="110"/>
+        <source>启动器</source>
+        <translation>啟動器</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="113"/>
+        <source>准备就绪时才显示</source>
+        <translation>準備就緒時才顯示</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="114"/>
+        <source>若开启，启动器启动不会显示 Logo。重启启动器后生效。</source>
+        <translation>開啟後，啟動器啟動時不會顯示標誌。重新啟動啟動器後生效。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="123"/>
+        <source>启动器内嵌登录</source>
+        <translation>啟動器內嵌登入</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="124"/>
+        <source>在启动器窗口内完成微软登录，不弹系统浏览器</source>
+        <translation>在啟動器視窗內完成 Microsoft 登入，不開啟系統瀏覽器</translation>
     </message>
 </context>
 </TS>
