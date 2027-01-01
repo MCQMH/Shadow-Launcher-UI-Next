@@ -32,6 +32,10 @@
 #include <QDir>
 #include <QHash>
 #include <QElapsedTimer>
+#include <QTemporaryDir>
+#include <QCryptographicHash>
+#include <QNetworkProxy>
+#include <QNetworkProxyFactory>
 #include <cstdio>
 #include <cstring>
 
@@ -259,14 +263,87 @@ static void testTaskLayerRetryVisibility(QCoreApplication& app)
           && QFileInfo::exists(dir + "/mods/mod1.jar"), "两文件落盘");
 }
 
+static void testOptionalSelection()
+{
+    fprintf(stderr, "=== Optional component selection and retry ===\n");
+    RetryServer server;
+    server.payload = makePayload().toLatin1();
+    if (!server.listen(QHostAddress::LocalHost, 0)) { CHECK(false, "server listen"); return; }
+    QTemporaryDir dir;
+    CHECK(dir.isValid(), "isolated directory");
+    if (!dir.isValid()) return;
+    QList<ModpackRemoteFile> files;
+    const QStringList paths{QStringLiteral("mods/required.jar"), QStringLiteral("resourcepacks/chosen.zip"),
+                            QStringLiteral("shaderpacks/unchecked.zip")};
+    for (int i = 0; i < paths.size(); ++i) {
+        ModpackRemoteFile f;
+        f.source = QStringLiteral("modrinth");
+        f.relPath = paths[i];
+        f.fileName = QFileInfo(f.relPath).fileName();
+        f.downloadUrl = QStringLiteral("http://127.0.0.1:%1/ok/%2").arg(server.serverPort()).arg(f.fileName);
+        f.size = server.payload.size();
+        f.sha1 = QCryptographicHash::hash(server.payload, QCryptographicHash::Sha1).toHex();
+        f.required = (i == 0);
+        f.index = i;
+        files.append(f);
+    }
+    // 未选中的 CF 文件即使无有效 ID，也不应进入元数据解析或下载。
+    ModpackRemoteFile unselectedCf;
+    unselectedCf.source = QStringLiteral("curseforge");
+    unselectedCf.required = false;
+    unselectedCf.index = 3;
+    files.append(unselectedCf);
+
+    ModpackDownloader dl;
+    dl.setTargetDir(dir.path());
+    dl.setFiles(&files);
+    auto run = [&](bool retry) {
+        bool finished = false;
+        QEventLoop loop;
+        QObject::connect(&dl, &ModpackDownloader::allFinished, &loop, [&](bool cancelled) {
+            finished = !cancelled;
+            loop.quit();
+        });
+        QTimer::singleShot(20000, &loop, &QEventLoop::quit);
+        dl.start(QSet<int>{1}, retry);
+        if (!finished) loop.exec();
+        return finished;
+    };
+    CHECK(run(false), "selected component download completed");
+    CHECK(files[0].status == QLatin1String("done") && files[1].status == QLatin1String("done"),
+          "required and selected files completed");
+    CHECK(files[2].status == QLatin1String("skipped") && files[3].status == QLatin1String("skipped"),
+          "unselected MR and CF components skipped");
+    CHECK(QFileInfo::exists(dir.filePath(paths[0])) && QFileInfo::exists(dir.filePath(paths[1]))
+          && !QFileInfo::exists(dir.filePath(paths[2])), "only selected payloads written");
+    CHECK(server.requests.value(QStringLiteral("/ok/unchecked.zip")) == 0, "no unchecked HTTP request");
+
+    const int requiredRequests = server.requests.value(QStringLiteral("/ok/required.jar"));
+    const int chosenRequests = server.requests.value(QStringLiteral("/ok/chosen.zip"));
+    files[1].status = QStringLiteral("fail"); // 模拟已选条目部分失败、随后补下。
+    CHECK(QFile::remove(dir.filePath(paths[1])), "prepare failed selected file fixture");
+    CHECK(run(true), "retry completed");
+    CHECK(server.requests.value(QStringLiteral("/ok/required.jar")) == requiredRequests
+          && server.requests.value(QStringLiteral("/ok/chosen.zip")) > chosenRequests
+          && server.requests.value(QStringLiteral("/ok/unchecked.zip")) == 0,
+          "retry downloads only failed selected entry");
+    CHECK(files[1].status == QLatin1String("done") && files[2].status == QLatin1String("skipped"),
+          "retry preserves the selected set");
+}
+
 int main(int argc, char** argv)
 {
     QCoreApplication app(argc, argv);
+    QNetworkProxyFactory::setUseSystemConfiguration(false);
+    QNetworkProxy::setApplicationProxy(QNetworkProxy::NoProxy);
     ShadowLauncher::installFileLogger(QCoreApplication::applicationDirPath());
     fprintf(stderr, "=== 精卫补位重试回归（2026-08-12）===\n");
 
-    testEngineRetry(app);
-    testTaskLayerRetryVisibility(app);
+    if (!app.arguments().contains(QStringLiteral("--optional-only"))) {
+        testEngineRetry(app);
+        testTaskLayerRetryVisibility(app);
+    }
+    testOptionalSelection();
 
     fprintf(stderr, "=== 结果：%d/%d 通过 ===\n", g_checks - g_failures, g_checks);
     return g_failures == 0 ? 0 : 1;

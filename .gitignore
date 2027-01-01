@@ -82,6 +82,13 @@ build-wv2/
 # 旧代码备份 / 内部分析文档 / 开发记忆（含第三方品牌引用，不公开）
 backup/
 docs/
+# 开发文档统一维护于独立 Dev-Docs 仓库。
+/*.md
+!/README.md
+!/CONTRIBUTING.md
+/design/**/*.md
+/i18n/GLOSSARY.md
+/icons/README.md
 memory/
 # 第三方 LZMA SDK 完整源码（按需单独分发）
 lzma_sdk/

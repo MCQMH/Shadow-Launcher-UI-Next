@@ -53,8 +53,10 @@ icons/          图标资源（lucide SVG 为主）
 thirdparty/     WebView2 登录 SDK、miniz、libwebp
 resources/      内嵌资源与 qrc
 cmake/ tools/   构建脚本与开发工具
-tests/ docs/    测试与文档
+tests/         测试
 ```
+
+团队内部开发资料统一维护于 [Shadow Launcher Dev Docs](https://github.com/ShadowLauncher-Dev-Team/Shadow-Launcher-Dev-Docs)。
 
 ## 构建
 

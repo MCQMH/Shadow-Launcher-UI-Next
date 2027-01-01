@@ -19,6 +19,64 @@ Item {
         return pct + "%" + (d.speed > 0 ? (" · " + page.fmtSpeed(d.speed)) : "")
     }
     readonly property var b: (typeof backend !== "undefined") ? backend : null
+    readonly property var importer: b ? b.modpackImporter : null
+    readonly property var componentSelection: importer ? (importer.componentSelection || ({})) : ({})
+    // 草稿跟随任务 token，而不是 ListView 的 delegate 生命周期。
+    property var componentDraft: ({})
+    property var selectedComponentIndexes: []
+    property bool requiredComponentsExpanded: false
+    function syncComponentSelection() {
+        var selection = page.componentSelection
+        if (selection.token && selection.token !== page.componentDraft.token) {
+            page.selectedComponentIndexes = []
+            page.requiredComponentsExpanded = false
+            page.componentDraft = selection
+        }
+        // 确认后保留最后一帧草稿，让内嵌区域平滑淡出；新 token 到来时才换清单。
+        if (!selection.token || !page.visible) {
+            if (scrollToComponent) scrollToComponent.stop()
+            if (settleComponentScroll) settleComponentScroll.stop()
+        }
+        if (page.visible && selection.token && cardModel && taskList) {
+            page.recalc()
+            Qt.callLater(page.revealComponentCard)
+        }
+    }
+    function revealComponentCard(animated) {
+        if (!page.visible || !page.componentSelection.token) return
+        taskList.forceLayout()
+        for (var i = 0; i < cardModel.count; ++i) {
+            if (cardModel.get(i).iid === page.componentSelection.cardId) {
+                if (taskList.dragging) return
+                var card = taskList.itemAtIndex(i)
+                if (animated && card) {
+                    var maxY = Math.max(taskList.originY, taskList.originY + taskList.contentHeight - taskList.height)
+                    scrollToComponent.stop()
+                    scrollToComponent.from = taskList.contentY
+                    var cardY = taskList.contentY + card.mapToItem(taskList, 0, 0).y
+                    scrollToComponent.to = Math.max(taskList.originY, Math.min(cardY, maxY))
+                    scrollToComponent.start()
+                } else {
+                    taskList.positionViewAtIndex(i, ListView.Beginning)
+                }
+                return
+            }
+        }
+    }
+    NumberAnimation {
+        id: scrollToComponent
+        target: taskList
+        property: "contentY"
+        duration: Theme.durSlow
+        easing.type: Theme.easeEnter
+    }
+    Timer {
+        id: settleComponentScroll
+        interval: 80
+        onTriggered: page.revealComponentCard(true)
+    }
+    onVisibleChanged: page.syncComponentSelection()
+    onComponentSelectionChanged: page.syncComponentSelection()
     // 窗口宽度而非自身宽度：侧栏收起/展开时自身宽度会变，用它判断会在动画最后一帧
     // 突然从宽布局切到窄布局（用户看到的「最后一刻震动卡一下」）
     readonly property bool narrow: (Window.window ? Window.window.width : width) < 900
@@ -242,7 +300,10 @@ Item {
         page.remainText = page.fmtEta(eta)
     }
 
-    Component.onCompleted: page.recalc()
+    Component.onCompleted: {
+        page.recalc()
+        page.syncComponentSelection()
+    }
 
     // 进度卡片的稳定模型：JS 数组每次替换会重建 delegate，动画被打断；ListModel 支持原地更新
     ListModel { id: cardModel }
@@ -460,6 +521,7 @@ Item {
             clip: true
             spacing: 10
             boundsBehavior: Flickable.StopAtBounds
+            onDraggingChanged: if (dragging) scrollToComponent.stop()
             model: cardModel
             delegate: Rectangle {
                 id: tcard
@@ -475,19 +537,37 @@ Item {
                     y: tcard.cardShown ? 0 : 12
                     Behavior on y { NumberAnimation { duration: Theme.durSlow; easing.type: Theme.easeEnter } }
                 }
-                Component.onCompleted: cardShown = true
+                Component.onCompleted: {
+                    cardShown = true
+                    choiceReveal = choosingComponents ? 1 : 0
+                }
                 // 高度只依赖 stepCount（计数），不依赖 cardSteps 数组，
                 // 否则 height <-> cardSteps 会形成 binding loop，delegate 反复重建、动画被重置。
                 // 失败态在进度条下方多一行错误文案，步骤列表的 topMargin
                 // 从 8 变成 30（见 stepsCol），但旧公式里还写着 8 → 卡片少算 22px，
                 // 底部按钮行直接压在最后一行步骤上（实测重叠）。
                 // 这里必须跟 stepsCol 用同一个条件。
-                height: 46 + 10 + 3 + (failed ? 30 : 8) + stepCount * 23 + 12 + 32 + 12
+                readonly property bool choosingComponents: !isFailed && !!page.componentSelection.token
+                                                           && page.componentSelection.cardId === cardIid
+                readonly property real normalBodyHeight: (isFailed ? 30 : 8) + stepCount * 23 + 12 + 32 + 12
+                property real choiceReveal: 0
+                onChoosingComponentsChanged: if (cardShown) choiceReveal = choosingComponents ? 1 : 0
+                Behavior on choiceReveal {
+                    NumberAnimation {
+                        duration: Theme.durSlow
+                        easing.type: Theme.easeEnter
+                        onRunningChanged: if (!running && tcard.choosingComponents)
+                            settleComponentScroll.restart()
+                    }
+                }
+                height: 59 + normalBodyHeight * (1 - choiceReveal) + (componentsPanel.implicitHeight + 24) * choiceReveal
+                clip: true
                 readonly property int stepsRev: rev
                 readonly property int stepCount: page.countStepsRev(stepsRev, cardIid)
                 radius: 10
                 color: tcard.isFailed ? Theme.bgCard2 : Theme.bgCard2
-                border.color: tcard.isFailed ? Theme.bgHover : Theme.line2
+                border.color: tcard.choosingComponents ? Theme.warn : (tcard.isFailed ? Theme.bgHover : Theme.line2)
+                Behavior on border.color { ColorAnimation { duration: Theme.durBase } }
                 border.width: 1
 
                 // 角色名在 delegate 里直接可用（不是 model.xxx）。
@@ -532,7 +612,7 @@ Item {
                         anchors.centerIn: parent
                         name: tcard.isFailed ? "alert-triangle" : "box"
                         size: 15
-                        color: tcard.isFailed ? Theme.dangerText : Theme.fg2
+                        color: tcard.choosingComponents ? Theme.warn : (tcard.isFailed ? Theme.dangerText : Theme.fg2)
                     }
                 }
                 Row {
@@ -554,8 +634,8 @@ Item {
                             font.weight: Font.DemiBold
                         }
                         Text {
-                            text: tcard.isFailed ? qsTr("部分失败") : tcard.ph
-                            color: tcard.isFailed ? Theme.dangerText : Theme.fg3
+                            text: tcard.ph || (tcard.isFailed ? qsTr("部分失败") : "")
+                            color: tcard.choosingComponents ? Theme.warn : (tcard.isFailed ? Theme.dangerText : Theme.fg3)
                             font.family: Theme.fontFamily
                             font.pixelSize: 11
                         }
@@ -570,10 +650,10 @@ Item {
                     Text {
                         // 失败/取消不再伪造 "0 MB/s"：那读起来像"正在下但很慢"，
                         // 实际是已经停了。只报停在了百分之几，用户才知道还剩多少要补。
-                        text: tcard.isFailed ? (Math.round(tcard.pv * 100) + "%")
+                        text: tcard.isFailed || tcard.choosingComponents ? (Math.round(tcard.pv * 100) + "%")
                               : (page.fmtSpeed(tcard.sp) + " · "
                                  + Math.round(tcard.pv * 100) + "%")
-                        color: tcard.isFailed ? Theme.dangerText : Theme.accentText
+                        color: tcard.choosingComponents ? Theme.warn : (tcard.isFailed ? Theme.dangerText : Theme.accentText)
                         font.family: Theme.fontFamily
                         font.pixelSize: 12
                     }
@@ -599,7 +679,7 @@ Item {
                         width: Math.max(0, Math.min(1, tcard.pv)) * parent.width
                         height: 3
                         radius: 2
-                        color: tcard.isFailed ? Theme.dangerText : Theme.accent
+                        color: tcard.choosingComponents ? Theme.warn : (tcard.isFailed ? Theme.dangerText : Theme.accent)
                         clip: true
                         // 真实进度也要平滑地"走过去"，而不是每 400ms 跳一格
                         Behavior on width { NumberAnimation { duration: Theme.durSlow; easing.type: Theme.easeEnter } }
@@ -608,7 +688,7 @@ Item {
                         // 宽度取自身宽度（父级），相位读页面级 flowPhase —— delegate 重建也不会打断。
                         Rectangle {
                             id: shine
-                            visible: fillBar.width > 6 && !tcard.isFailed && (tcard.pv < 1)
+                            visible: fillBar.width > 6 && !tcard.choosingComponents && !tcard.isFailed && (tcard.pv < 1)
                             width: Math.max(28, fillBar.width * 0.35)
                             height: parent.height
                             radius: height / 2
@@ -619,159 +699,200 @@ Item {
                     }
                 }
 
-                // 失败信息
-                Text {
-                    visible: tcard.isFailed
+                // 普通进度内容、选择内容共享同一个卡片头部和进度线，交叉过渡时不重建任务卡。
+                Item {
+                    id: normalBody
                     anchors.left: parent.left
-                    anchors.leftMargin: 14
                     anchors.right: parent.right
-                    anchors.rightMargin: 14
                     anchors.top: bar.bottom
-                    anchors.topMargin: 8
-                    text: tcard.cardError.length > 0 ? tcard.cardError : qsTr("安装失败，可重试")
-                    color: Theme.dangerText
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 11
-                    elide: Text.ElideRight
-                }
+                    height: tcard.normalBodyHeight
+                    visible: tcard.choiceReveal < 1
+                    opacity: Math.max(0, 1 - 2 * tcard.choiceReveal)
+                    enabled: !tcard.choosingComponents
+                    clip: true
 
-                // 步骤列表
-                Column {
-                    id: stepsCol
-                    anchors.left: parent.left
-                    anchors.leftMargin: 14
-                    anchors.right: parent.right
-                    anchors.rightMargin: 14
-                    anchors.top: bar.bottom
-                    anchors.topMargin: tcard.isFailed ? 30 : 8
-                    spacing: 0
-                    Repeater {
-                        // 步骤数必须动态：合并安装 = MC 4 步 + 加载器 3~4 步，写死 4 会把
-                        // 加载器 / Fabric API 的步骤整段裁掉。
-                        // 步骤数组只在重建步骤时改长度（下载热路径只改字段），delegate 不会反复重建；
-                        // 转圈是 C++ 场景图 item，即使重建也不会打断动画。
-                        model: page.countStepsRev(stepsRev, cardIid)
-                        delegate: Item {
-                            width: stepsCol.width
-                            // 只绑原始值（字符串/数字），不绑对象：返回对象会让 QML 认为
-                            // 每次求值都产生新值，触发 binding loop，delegate 反复刷新 → 动画重启。
-                            readonly property string stepName: page.stepFieldRev(stepsRev, cardIid, index, "name")
-                            readonly property string st: page.stepFieldRev(stepsRev, cardIid, index, "status")
-                            readonly property string stepDetail: page.stepFieldRev(stepsRev, cardIid, index, "detail")
-                            readonly property real stepPct: page.stepFieldRev(stepsRev, cardIid, index, "pct")
-                            height: stepName.length > 0 ? 23 : 0
-                            visible: stepName.length > 0
-                            Item {
-                                id: dot
-                                width: 16
-                                height: 16
-                                anchors.verticalCenter: parent.verticalCenter
+                    // 失败信息
+                    Text {
+                        visible: tcard.isFailed
+                        anchors.left: parent.left
+                        anchors.leftMargin: 14
+                        anchors.right: parent.right
+                        anchors.rightMargin: 14
+                        anchors.top: parent.top
+                        anchors.topMargin: 8
+                        text: tcard.cardError.length > 0 ? tcard.cardError : qsTr("安装失败，可重试")
+                        color: Theme.dangerText
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 11
+                        elide: Text.ElideRight
+                    }
 
-                                // 待开始 / 完成：静态环（完成带对勾，不再用实心点，避免圆心偏移）
-                                Rectangle {
-                                    visible: st !== "active"
-                                    anchors.centerIn: parent
+                    // 步骤列表
+                    Column {
+                        id: stepsCol
+                        anchors.left: parent.left
+                        anchors.leftMargin: 14
+                        anchors.right: parent.right
+                        anchors.rightMargin: 14
+                        anchors.top: parent.top
+                        anchors.topMargin: tcard.isFailed ? 30 : 8
+                        spacing: 0
+                        Repeater {
+                            // 步骤数必须动态：合并安装 = MC 4 步 + 加载器 3~4 步，写死 4 会把
+                            // 加载器 / Fabric API 的步骤整段裁掉。
+                            // 步骤数组只在重建步骤时改长度（下载热路径只改字段），delegate 不会反复重建；
+                            // 转圈是 C++ 场景图 item，即使重建也不会打断动画。
+                            model: page.countStepsRev(stepsRev, cardIid)
+                            delegate: Item {
+                                width: stepsCol.width
+                                // 只绑原始值（字符串/数字），不绑对象：返回对象会让 QML 认为
+                                // 每次求值都产生新值，触发 binding loop，delegate 反复刷新 → 动画重启。
+                                readonly property string stepName: page.stepFieldRev(stepsRev, cardIid, index, "name")
+                                readonly property string st: page.stepFieldRev(stepsRev, cardIid, index, "status")
+                                readonly property string stepDetail: page.stepFieldRev(stepsRev, cardIid, index, "detail")
+                                readonly property real stepPct: page.stepFieldRev(stepsRev, cardIid, index, "pct")
+                                height: stepName.length > 0 ? 23 : 0
+                                visible: stepName.length > 0
+                                Item {
+                                    id: dot
                                     width: 16
                                     height: 16
-                                    radius: 8
-                                    color: st === "completed" ? Qt.rgba(0.290, 0.871, 0.502, 0.12) : "transparent"
-                                    border.color: st === "completed" ? Theme.ok : Theme.bgHover
-                                    border.width: 1.5
-                                }
+                                    anchors.verticalCenter: parent.verticalCenter
 
-                                // 不确定环：C++ 场景图 item（QQuickItem + QSGNode，见 src/ui_next/dl_spinner_item.cpp）。
-                                // 几何在 updatePaintNode 里重建，相位由节点自己的 16ms 定时器推进，
-                                // QML 侧没有任何逐帧绑定——卡片数据每 400ms 刷新、delegate 重建都打断不了它。
-                                DlSpinner {
-                                    visible: st === "active"
-                                    width: 16
-                                    height: 16
-                                    running: visible
-                                    color: Theme.accent
-                                    trackColor: Theme.bgHover
+                                    // 待开始 / 完成：静态环（完成带对勾，不再用实心点，避免圆心偏移）
+                                    Rectangle {
+                                        visible: st !== "active"
+                                        anchors.centerIn: parent
+                                        width: 16
+                                        height: 16
+                                        radius: 8
+                                        color: st === "completed" ? Qt.rgba(0.290, 0.871, 0.502, 0.12) : "transparent"
+                                        border.color: st === "completed" ? Theme.ok : Theme.bgHover
+                                        border.width: 1.5
+                                    }
+
+                                    // 不确定环：C++ 场景图 item（QQuickItem + QSGNode，见 src/ui_next/dl_spinner_item.cpp）。
+                                    // 几何在 updatePaintNode 里重建，相位由节点自己的 16ms 定时器推进，
+                                    // QML 侧没有任何逐帧绑定——卡片数据每 400ms 刷新、delegate 重建都打断不了它。
+                                    DlSpinner {
+                                        visible: st === "active"
+                                        width: 16
+                                        height: 16
+                                        running: visible
+                                        color: Theme.accent
+                                        trackColor: Theme.bgHover
+                                    }
                                 }
-                            }
-                            Text {
-                                anchors.left: dot.right
-                                anchors.leftMargin: 9
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: stepName
-                                color: st === "completed" ? Theme.fg2 : (st === "active" ? Theme.fg : Theme.fg3)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 11
-                            }
-                            Text {
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: st === "completed" ? qsTr("完成") : (st === "active" ? (stepDetail.length > 0 ? stepDetail : (stepPct + "%")) : "")
-                                color: st === "active" ? Theme.accentText : Theme.fg3
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 10
+                                Text {
+                                    anchors.left: dot.right
+                                    anchors.leftMargin: 9
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: stepName
+                                    color: st === "completed" ? Theme.fg2 : (st === "active" ? Theme.fg : Theme.fg3)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 11
+                                }
+                                Text {
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: st === "completed" ? qsTr("完成") : (st === "active" ? (stepDetail.length > 0 ? stepDetail : (stepPct + "%")) : "")
+                                    color: st === "active" ? Theme.accentText : Theme.fg3
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 10
+                                }
                             }
                         }
                     }
+
+                    Text {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 14
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 18
+                        text: tcard.isFailed ? "" : page.fmtEta(tcard.cardEta)
+                        color: Theme.fg3
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 11
+                    }
+
+                    // 操作行
+                    Row {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 14
+                        anchors.right: parent.right
+                        anchors.rightMargin: 14
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 12
+                        spacing: 8
+                        // 与登录页统一：SButton ghost + 直角(radius 2) + 图标；
+                        // 取消是危险动作 → danger 红镶边（kind 1 / radius 2 / height 30，与登录页同规格）
+                        SButton {
+                            visible: tcard.isFailed && tcard.cardCanRetry
+                            kind: 1
+                            radius: 2
+                            height: 30
+                            width: 84
+                            danger: true
+                            iconName: "rotate-ccw"
+                            text: qsTr("重试")
+                            onClicked: if (page.b && page.b.retryVersionInstall)
+                                           page.b.retryVersionInstall(tcard.cardIid)
+                        }
+                        SButton {
+                            visible: tcard.cardCanCancel && !tcard.isFailed
+                            kind: 1
+                            radius: 2
+                            height: 30
+                            width: 84
+                            danger: true
+                            iconName: "x"
+                            text: qsTr("取消")
+                            onClicked: if (page.b && page.b.cancelVersionInstall)
+                                           page.b.cancelVersionInstall(tcard.cardIid)
+                        }
+                        // 失败/取消后的卡片必须能关掉：自动退场之外，这里再给一个立即关闭的入口，
+                        // 走后端已有的 dismissCard(installId)。
+                        SButton {
+                            visible: tcard.isFailed
+                            kind: 1
+                            radius: 2
+                            height: 30
+                            width: 84
+                            iconName: "x"
+                            text: qsTr("关闭")
+                            onClicked: if (page.b && page.b.dismissCard)
+                                           page.b.dismissCard(tcard.cardIid)
+                        }
+
+                    }
                 }
 
-                Text {
-                    anchors.right: parent.right
-                    anchors.rightMargin: 14
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 18
-                    text: tcard.isFailed ? "" : page.fmtEta(tcard.cardEta)
-                    color: Theme.fg3
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 11
-                }
-
-                // 操作行
-                Row {
+                ModpackComponentsPanel {
+                    id: componentsPanel
                     anchors.left: parent.left
-                    anchors.leftMargin: 14
                     anchors.right: parent.right
+                    anchors.leftMargin: 14
                     anchors.rightMargin: 14
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 12
-                    spacing: 8
-                    // 与登录页统一：SButton ghost + 直角(radius 2) + 图标；
-                    // 取消是危险动作 → danger 红镶边（kind 1 / radius 2 / height 30，与登录页同规格）
-                    SButton {
-                        visible: tcard.isFailed && tcard.cardCanRetry
-                        kind: 1
-                        radius: 2
-                        height: 30
-                        width: 84
-                        danger: true
-                        iconName: "rotate-ccw"
-                        text: qsTr("重试")
-                        onClicked: if (page.b && page.b.retryVersionInstall)
-                                       page.b.retryVersionInstall(tcard.cardIid)
+                    anchors.top: bar.bottom
+                    anchors.topMargin: 12
+                    height: implicitHeight
+                    visible: tcard.choiceReveal > 0
+                    enabled: tcard.choosingComponents
+                    opacity: Math.max(0, (tcard.choiceReveal - 0.25) / 0.75)
+                    transform: Translate { y: (1 - tcard.choiceReveal) * 8 }
+                    selection: page.componentDraft.cardId === tcard.cardIid ? page.componentDraft : ({})
+                    selectedIndexes: page.selectedComponentIndexes
+                    requiredExpanded: page.requiredComponentsExpanded
+                    onIndexesEdited: (indexes) => page.selectedComponentIndexes = indexes
+                    onRequiredExpandedEdited: (expanded) => {
+                        page.requiredComponentsExpanded = expanded
+                        settleComponentScroll.restart()
                     }
-                    SButton {
-                        visible: tcard.cardCanCancel && !tcard.isFailed
-                        kind: 1
-                        radius: 2
-                        height: 30
-                        width: 84
-                        danger: true
-                        iconName: "x"
-                        text: qsTr("取消")
-                        onClicked: if (page.b && page.b.cancelVersionInstall)
-                                       page.b.cancelVersionInstall(tcard.cardIid)
+                    onConfirmed: (token, indexes) => {
+                        if (page.importer && tcard.choosingComponents)
+                            page.importer.confirmComponentSelection(token, indexes)
                     }
-                    // 失败/取消后的卡片必须能关掉：自动退场之外，这里再给一个立即关闭的入口，
-                    // 走后端已有的 dismissCard(installId)。
-                    SButton {
-                        visible: tcard.isFailed
-                        kind: 1
-                        radius: 2
-                        height: 30
-                        width: 84
-                        iconName: "x"
-                        text: qsTr("关闭")
-                        onClicked: if (page.b && page.b.dismissCard)
-                                       page.b.dismissCard(tcard.cardIid)
-                    }
-
+                    onCancelled: if (page.importer && tcard.choosingComponents) page.importer.cancelImport()
                 }
             }
 

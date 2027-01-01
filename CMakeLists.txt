@@ -81,6 +81,8 @@ set(SOURCES
     src/core/mod_loader_installer.cpp
     src/core/java_runtime_installer.cpp
     src/core/local_mod_manager.cpp
+    src/core/mod_updates.cpp
+    src/backend/mod_update_backend.cpp
     src/core/modpack_importer.cpp
     src/core/modpack/modpack_common.cpp
     src/core/modpack/zip_archive.cpp
@@ -99,6 +101,7 @@ set(SOURCES
     # Backend (Phase 3 — added progressively)
     src/backend/app_backend.cpp
     src/backend/settings_backend.cpp
+    src/core/version_java.cpp
     src/backend/yggdrasil_backend.cpp
     src/backend/yggdrasil_skin_fetcher.cpp
     src/backend/account_backend.cpp
@@ -143,6 +146,8 @@ set(HEADERS
     src/core/geoip_service.h
     src/core/mod_manager.h
     src/core/local_mod_manager.h
+    src/core/mod_updates.h
+    src/backend/mod_update_backend.h
     src/core/modpack_importer.h
     src/core/modpack/modpack_common.h
     src/core/modpack/zip_archive.h
@@ -245,6 +250,7 @@ set_source_files_properties(ui/pages/VersionPage.qml PROPERTIES QT_RESOURCE_ALIA
 set_source_files_properties(ui/pages/AccountPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/AccountPage.qml)
 set_source_files_properties(ui/pages/DownloadPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/DownloadPage.qml)
 set_source_files_properties(ui/pages/ProgressPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/ProgressPage.qml)
+set_source_files_properties(ui/pages/ModpackComponentsPanel.qml PROPERTIES QT_RESOURCE_ALIAS pages/ModpackComponentsPanel.qml)
 set_source_files_properties(ui/LaunchOverlay.qml PROPERTIES QT_RESOURCE_ALIAS LaunchOverlay.qml)
 set_source_files_properties(ui/controls/SIcon.qml PROPERTIES QT_RESOURCE_ALIAS controls/SIcon.qml)
 set_source_files_properties(ui/controls/SButton.qml PROPERTIES QT_RESOURCE_ALIAS controls/SButton.qml)
@@ -282,6 +288,7 @@ set_source_files_properties(ui/controls/SSlider.qml PROPERTIES QT_RESOURCE_ALIAS
 set_source_files_properties(ui/pages/VsMemoryPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/VsMemoryPane.qml)
 set_source_files_properties(ui/pages/VsToolsPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/VsToolsPane.qml)
 set_source_files_properties(ui/pages/VsModsPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/VsModsPane.qml)
+set_source_files_properties(ui/pages/ModUpdatesDialog.qml PROPERTIES QT_RESOURCE_ALIAS pages/ModUpdatesDialog.qml)
 set_source_files_properties(ui/pages/VsPacksPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/VsPacksPane.qml)
 set_source_files_properties(ui/pages/VsSavesPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/VsSavesPane.qml)
 set_source_files_properties(ui/pages/VsExportPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/VsExportPane.qml)
@@ -320,6 +327,7 @@ qt_add_qml_module(ShadowLauncher
         ui/pages/AccountPage.qml
         ui/pages/DownloadPage.qml
         ui/pages/ProgressPage.qml
+        ui/pages/ModpackComponentsPanel.qml
         ui/LaunchOverlay.qml
         ui/AgreementGate.qml
         ui/controls/SIcon.qml
@@ -359,6 +367,7 @@ qt_add_qml_module(ShadowLauncher
         ui/pages/VsMemoryPane.qml
         ui/pages/VsToolsPane.qml
         ui/pages/VsModsPane.qml
+        ui/pages/ModUpdatesDialog.qml
         ui/pages/VsPacksPane.qml
   ui/pages/VsSavesPane.qml
   ui/pages/VsExportPane.qml
@@ -723,6 +732,17 @@ endif()
 option(SHADOW_BUILD_MODPACK_SELFTEST "Build modpack self-test executable" OFF)
 
 if(SHADOW_BUILD_MODPACK_SELFTEST)
+    add_executable(ModUpdatesTest
+        tests/test_mod_updates.cpp
+        src/core/mod_updates.cpp
+        src/core/modpack/modpack_common.cpp
+        src/core/modpack/zip_archive.cpp
+        src/utils/logger.cpp
+        thirdparty/miniz/miniz.c
+    )
+    target_include_directories(ModUpdatesTest PRIVATE src thirdparty/miniz)
+    target_link_libraries(ModUpdatesTest PRIVATE Qt6::Core Qt6::Network)
+
     add_executable(ModpackSelfTest
         tests/test_modpack.cpp
         tests/test_zip_helper.cpp
@@ -897,6 +917,7 @@ if(SHADOW_BUILD_MODPACK_SELFTEST)
     add_executable(IsoGdTest
         tests/test_isogd.cpp
         src/core/version_isolation.cpp
+        src/core/minecraft_layout.cpp
         src/utils/logger.cpp
     )
     target_include_directories(IsoGdTest PRIVATE src)
@@ -927,12 +948,24 @@ if(SHADOW_BUILD_MODPACK_SELFTEST)
     add_executable(VersionDeletionTest
         tests/test_version_deletion.cpp
         src/backend/settings_backend.cpp
+        src/core/version_java.cpp
         src/core/version_isolation.cpp
         src/core/minecraft_layout.cpp
         src/utils/logger.cpp
     )
     target_include_directories(VersionDeletionTest PRIVATE src)
     target_link_libraries(VersionDeletionTest PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
+
+    add_executable(VersionJavaTest
+        tests/test_version_java.cpp
+        src/backend/settings_backend.cpp
+        src/core/version_java.cpp
+        src/core/version_isolation.cpp
+        src/core/minecraft_layout.cpp
+        src/utils/logger.cpp
+    )
+    target_include_directories(VersionJavaTest PRIVATE src)
+    target_link_libraries(VersionJavaTest PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets)
 
     # 启动自动安装 Java 组件验证（真实网络 Tuna，worker 下载/解压 + 主线程回调）
     # 用法: JavaAutoInstallTest <major>（默认 8；已缓存直接完成）
@@ -980,6 +1013,7 @@ if(SHADOW_BUILD_MODPACK_SELFTEST)
         src/core/launcher.cpp
         src/core/mc_language.cpp
         src/backend/settings_backend.cpp
+        src/core/version_java.cpp
         src/core/version_isolation.cpp
         src/core/minecraft_layout.cpp
         src/utils/logger.cpp

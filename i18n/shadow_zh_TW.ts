@@ -4933,6 +4933,21 @@
         <source>无法打开: %1</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location filename="../src/backend/launch_backend.cpp" line="717"/>
+        <source>未找到可用运行时，已自动安装 Java %1</source>
+        <translation>找不到可用的執行環境，已自動安裝 Java %1</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/launch_backend.cpp" line="1455"/>
+        <source>使用指定的 Java</source>
+        <translation>使用指定的 Java</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/launch_backend.cpp" line="1470"/>
+        <source>使用全局设置</source>
+        <translation>使用全域設定</translation>
+    </message>
 </context>
 <context>
     <name>ShadowLauncher::Launcher</name>
@@ -5699,6 +5714,10 @@
 <context>
     <name>ShadowLauncher::ModpackDownloader</name>
     <message>
+        <source>部分组件名称暂时无法获取，保留文件编号供选择</source>
+        <translation>部分元件名稱暫時無法取得，保留檔案編號供選擇</translation>
+    </message>
+    <message>
         <location filename="../src/core/modpack/modpack_downloader.cpp" line="177"/>
         <source>⚠ 上一次模组下载未正常结束，已强制重置后重新开始</source>
         <translation type="unfinished"></translation>
@@ -5972,6 +5991,26 @@
 </context>
 <context>
     <name>ShadowLauncher::ModpackInstallTask</name>
+    <message>
+        <source>等待选择可选组件</source>
+        <translation>等待選擇選用元件</translation>
+    </message>
+    <message>
+        <source>读取整合包组件</source>
+        <translation>讀取整合包元件</translation>
+    </message>
+    <message>
+        <source>正在读取组件信息…</source>
+        <translation>正在讀取元件資訊…</translation>
+    </message>
+    <message>
+        <source>游戏文件夹已切换，请重新导入整合包</source>
+        <translation>遊戲資料夾已切換，請重新匯入整合包</translation>
+    </message>
+    <message>
+        <source>无法创建整合包版本目录</source>
+        <translation>無法建立整合包版本目錄</translation>
+    </message>
     <message>
         <location filename="../src/core/modpack/modpack_install_task.cpp" line="83"/>
         <source>[追踪] MC/加载器安装停摆 30s（进度 %1），按失败收口</source>
@@ -7299,6 +7338,46 @@
         <source>图片 (*.png *.jpg *.jpeg *.webp *.bmp)</source>
         <translation type="unfinished"></translation>
     </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1319"/>
+        <source>指定的 Java %1 与版本要求不符</source>
+        <translation>指定的 Java %1 不符合版本需求</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1339"/>
+        <source>跟随全局设置</source>
+        <translation>跟隨全域設定</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1341"/>
+        <source>使用本版本指定的 Java</source>
+        <translation>使用此版本指定的 Java</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1343"/>
+        <source>指定的文件不是有效的 64 位 Java</source>
+        <translation>指定的檔案不是有效的 64 位元 Java</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1344"/>
+        <source>指定的 Java 文件不存在</source>
+        <translation>指定的 Java 檔案不存在</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1346"/>
+        <source>未找到兼容的版本内 Java</source>
+        <translation>找不到相容的版本內 Java</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1347"/>
+        <source>优先使用兼容的版本内 Java</source>
+        <translation>優先使用相容的版本內 Java</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/settings_backend.cpp" line="1361"/>
+        <source>检测到的 Java %1 与版本要求不符</source>
+        <translation>偵測到的 Java %1 不符合版本需求</translation>
+    </message>
 </context>
 <context>
     <name>ShadowLauncher::ShadowBackend</name>
@@ -7634,6 +7713,11 @@
         <location filename="../src/backend/shadow_backend.cpp" line="5293"/>
         <source>自动重启失败，请手动重新打开启动器以完成更新</source>
         <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/backend/shadow_backend.cpp" line="233"/>
+        <source>%1，回退到全局设置</source>
+        <translation>%1，改用全域設定</translation>
     </message>
 </context>
 <context>
@@ -8484,6 +8568,14 @@
 <context>
     <name>SideBar</name>
     <message>
+        <source>待选择</source>
+        <translation>待選擇</translation>
+    </message>
+    <message>
+        <source>有整合包等待选择组件</source>
+        <translation>有整合包等待選擇元件</translation>
+    </message>
+    <message>
         <location filename="../ui/SideBar.qml" line="41"/>
         <source>启动</source>
         <translation>啟動</translation>
@@ -8619,6 +8711,10 @@
 </context>
 <context>
     <name>StageShell</name>
+    <message>
+        <source>整合包等待选择可选组件，点击查看</source>
+        <translation>整合包等待選擇選用元件，點擊查看</translation>
+    </message>
     <message>
         <source>已有整合包任务正在进行，请等待完成</source>
         <translation>已有整合包任務正在進行，請等待完成</translation>
@@ -9924,6 +10020,36 @@
         <source>已清空 JVM 参数</source>
         <translation>已清空 JVM 參數</translation>
     </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="33"/>
+        <source>自动选择（优先版本内 Java）</source>
+        <translation>自動選擇（優先使用版本內 Java）</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="34"/>
+        <source>版本内</source>
+        <translation>版本內</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="60"/>
+        <source>指定的 Java 不可用</source>
+        <translation>指定的 Java 無法使用</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="179"/>
+        <source>浏览</source>
+        <translation>瀏覽</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="189"/>
+        <source>已回退</source>
+        <translation>已改用全域設定</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsLaunchPane.qml" line="189"/>
+        <source>启动 Java</source>
+        <translation>啟動 Java</translation>
+    </message>
 </context>
 <context>
     <name>VsMemoryPane</name>
@@ -10138,6 +10264,11 @@
         <source>导入失败</source>
         <translation>匯入失敗</translation>
     </message>
+    <message>
+        <location filename="../ui/pages/VsModsPane.qml" line="153"/>
+        <source>检查更新</source>
+        <translation>檢查更新</translation>
+    </message>
 </context>
 <context>
     <name>VsOverviewPane</name>
@@ -10260,6 +10391,16 @@
         <location filename="../ui/pages/VsOverviewPane.qml" line="213"/>
         <source>游戏目录</source>
         <translation>遊戲目錄</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsOverviewPane.qml" line="64"/>
+        <source>%1 · 已回退</source>
+        <translation>%1 · 已改用全域設定</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/VsOverviewPane.qml" line="66"/>
+        <source>%1 · 版本内</source>
+        <translation>%1 · 版本內</translation>
     </message>
 </context>
 <context>
@@ -11039,6 +11180,304 @@
     <message>
         <source>疑似相关关键词（不保证）：%1</source>
         <translation>疑似相關關鍵詞（不保證）：%1</translation>
+    </message>
+</context>
+<context>
+    <name>ShadowLauncher::ModUpdateBackend</name>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="42"/>
+        <source>共享目录，更新会影响其他共用实例</source>
+        <translation>共用目錄，更新也會影響其他共用實例</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="42"/>
+        <source>当前实例</source>
+        <translation>目前實例</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="151"/>
+        <source>无法确定游戏版本或加载器，请刷新版本列表后重试</source>
+        <translation>無法確定遊戲版本或載入器，請重新整理版本清單後再試</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="152"/>
+        <source>当前实例没有可检查的 Mod</source>
+        <translation>目前實例沒有可檢查的 Mod</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="154"/>
+        <source>正在按游戏版本和加载器检查更新…</source>
+        <translation>正在依遊戲版本與載入器檢查更新…</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="161"/>
+        <location filename="../src/backend/mod_update_backend.cpp" line="202"/>
+        <source>已取消，未修改 Mod</source>
+        <translation>已取消，未修改 Mod</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="163"/>
+        <source>共 %1 个，找到 %2 个正式版更新，%3 个未识别</source>
+        <translation>共 %1 個，找到 %2 個正式版更新，%3 個未識別</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="165"/>
+        <source>。部分查询失败，请重试</source>
+        <translation>。部分查詢失敗，請重試</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="166"/>
+        <source>。仅检查了 Modrinth</source>
+        <translation>。僅檢查了 Modrinth</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="177"/>
+        <location filename="../src/backend/mod_update_backend.cpp" line="206"/>
+        <source>实例已变化或游戏正在运行，请关闭游戏后重新检查</source>
+        <translation>實例已變更或遊戲正在執行，請關閉遊戲後重新檢查</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="192"/>
+        <source>正在下载并校验 %1 个 Mod…</source>
+        <translation>正在下載並驗證 %1 個 Mod…</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="211"/>
+        <source>已更新 %1 个 Mod，旧文件已备份</source>
+        <translation>已更新 %1 個 Mod，舊檔案已備份</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="66"/>
+        <source>等待下载</source>
+        <translation>等待下載</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="67"/>
+        <source>下载中</source>
+        <translation>下載中</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="68"/>
+        <source>校验中</source>
+        <translation>驗證中</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="69"/>
+        <source>已校验，等待替换</source>
+        <translation>已驗證，等待替換</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="70"/>
+        <source>已更新</source>
+        <translation>已更新</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="71"/>
+        <source>已取消</source>
+        <translation>已取消</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="72"/>
+        <source>更新未完成</source>
+        <translation>更新未完成</translation>
+    </message>
+    <message>
+        <location filename="../src/backend/mod_update_backend.cpp" line="122"/>
+        <source>下载完成，正在校验并准备替换 Mod…</source>
+        <translation>下載完成，正在驗證並準備替換 Mod……</translation>
+    </message>
+</context>
+<context>
+    <name>ModUpdates</name>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="301"/>
+        <source>无法创建更新临时目录</source>
+        <translation>無法建立更新暫存目錄</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="313"/>
+        <source>文件名冲突或下载信息无效，未替换任何 Mod：%1</source>
+        <translation>檔名衝突或下載資訊無效，未替換任何 Mod：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="327"/>
+        <source>下载或校验失败，未替换任何 Mod：%1</source>
+        <translation>下載或驗證失敗，未替換任何 Mod：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="332"/>
+        <source>写入临时文件失败，未替换任何 Mod：%1</source>
+        <translation>寫入暫存檔失敗，未替換任何 Mod：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="340"/>
+        <source>下载的文件不是可识别的 Mod：%1</source>
+        <translation>無法識別下載的 Mod 檔案：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="353"/>
+        <source>原文件已变化，请重新检查：%1</source>
+        <translation>原檔案已變更，請重新檢查：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="365"/>
+        <source>当前无法替换，请关闭游戏后重新检查</source>
+        <translation>目前無法替換，請關閉遊戲後重新檢查</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="371"/>
+        <source>无法创建备份目录，更新已停止</source>
+        <translation>無法建立備份目錄，更新已停止</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="391"/>
+        <source>恢复不完整，请检查备份目录：%1</source>
+        <translation>還原不完整，請檢查備份目錄：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/mod_updates.cpp" line="393"/>
+        <source>替换失败，已保留原版本。请检查文件占用或重名</source>
+        <translation>替換失敗，已保留原版本。請檢查檔案占用或重名</translation>
+    </message>
+</context>
+<context>
+    <name>ModUpdatesDialog</name>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="96"/>
+        <source>Mod 更新</source>
+        <translation>Mod 更新</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="232"/>
+        <source>当前 %1</source>
+        <translation>目前 %1</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="240"/>
+        <source>更新至 %1</source>
+        <translation>更新至 %1</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="248"/>
+        <source>已禁用 · %1</source>
+        <translation>已停用 · %1</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="296"/>
+        <source>仅更新勾选项，保留旧文件和原启停状态。</source>
+        <translation>僅更新勾選項目，保留舊檔案和原啟用狀態。</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="309"/>
+        <source>全选</source>
+        <translation>全選</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="309"/>
+        <source>取消全选</source>
+        <translation>取消全選</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="321"/>
+        <source>重新检查</source>
+        <translation>重新檢查</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="326"/>
+        <source>取消</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="326"/>
+        <source>关闭</source>
+        <translation>關閉</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="334"/>
+        <source>更新选中项 (%1)</source>
+        <translation>更新選取項目 (%1)</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="133"/>
+        <source>总下载进度 · %1 · %2 / %3</source>
+        <translation>總下載進度 · %1 · %2 / %3</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="145"/>
+        <source>总速度 %1</source>
+        <translation>總速度 %1</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ModUpdatesDialog.qml" line="315"/>
+        <source>返回选择</source>
+        <translation>返回選擇</translation>
+    </message>
+</context>
+<context>
+    <name>ModpackComponentsPanel</name>
+    <message>
+        <source>模组</source>
+        <translation>模組</translation>
+    </message>
+    <message>
+        <source>资源包</source>
+        <translation>資源包</translation>
+    </message>
+    <message>
+        <source>光影包</source>
+        <translation>光影包</translation>
+    </message>
+    <message>
+        <source>数据包</source>
+        <translation>資料包</translation>
+    </message>
+    <message>
+        <source>未知类型</source>
+        <translation>未知類型</translation>
+    </message>
+    <message>
+        <source>其他资源</source>
+        <translation>其他資源</translation>
+    </message>
+    <message>
+        <source>暂未获取文件名</source>
+        <translation>暫未取得檔名</translation>
+    </message>
+    <message>
+        <source>必需组件 %1 项 · 自动安装</source>
+        <translation>必需元件 %1 項 · 自動安裝</translation>
+    </message>
+    <message>
+        <source>收起详情</source>
+        <translation>收起詳情</translation>
+    </message>
+    <message>
+        <source>查看详情</source>
+        <translation>查看詳情</translation>
+    </message>
+    <message>
+        <source>可选组件 · 已选 %1 / %2</source>
+        <translation>選用元件 · 已選 %1 / %2</translation>
+    </message>
+    <message>
+        <source>全选</source>
+        <translation>全選</translation>
+    </message>
+    <message>
+        <source>清空</source>
+        <translation>清空</translation>
+    </message>
+    <message>
+        <source>将安装 %1 个必需组件和 %2 个可选组件</source>
+        <translation>將安裝 %1 個必需元件及 %2 個選用元件</translation>
+    </message>
+    <message>
+        <source>取消安装</source>
+        <translation>取消安裝</translation>
+    </message>
+    <message>
+        <source>开始安装</source>
+        <translation>開始安裝</translation>
     </message>
 </context>
 </TS>

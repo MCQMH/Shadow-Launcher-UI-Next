@@ -9,7 +9,7 @@
 //   → 生成/核对 version.json → 注册版本列表 → 完成信号
 //
 // 失败/取消：回滚已生成文件与目录（含覆盖文件备份恢复），不留垃圾残留。
-// 路径策略：动态读取版本隔离开关（VersionIsolation::getVersionGameDir），
+// 路径策略：按版本解析隔离目录（VersionIsolation::getVersionGameDir），
 //   隔离开启 → versions/{name}/game 私有目录；关闭 → 公共游戏根目录。
 //   全程禁止硬编码路径。
 
@@ -46,11 +46,15 @@ public:
     void configure(VersionBackend* vb, VersionIsolation* iso,
                    const QString& gameDir, const QString& cfApiKey);
 
-    void start(const QString& zipPath, const QString& versionName = {}, bool includeOptional = false, const QString& iconUrl = {});
+    void start(const QString& zipPath, const QString& versionName = {}, bool includeOptional = false,
+               const QString& iconUrl = {}, bool promptOptional = false);
     void cancel();
     /// 加载器失败（MC+模组已就绪）后手动重试：只重跑加载器，保留成果
     void retryLoader();
     bool isBusy() const { return m_busy; }
+    bool wasCancelled() const { return m_phase == Phase::Cancelled; }
+    QVariantMap componentSelection() const;
+    bool confirmComponentSelection(const QString& token, const QVariantList& selectedIndexes);
 
     // 整合包图标（下载 tab 来源 URL；外部导入为空 → 卡片显示占位）
     // 空 URL 时移除卡片图标（每次导入由 start() 重置 m_packIcon，杜绝上一个包图标残留）
@@ -76,17 +80,21 @@ signals:
     void fileProgressChanged(const QString& fileName, qreal fileProgress);
     void logLine(const QString& msg);
     void modItemsChanged();
+    void componentSelectionChanged();
     /// 部分文件下载失败（任务终态 failed，但已完成文件保留）：携带失败清单。
     void modDownloadPartialFailed(const QStringList& failedFiles);
     void finished(bool success, const QString& versionName, const QString& error);
 
 private:
     enum class Phase {
-        Idle, Parse, Extract, Download, McInstall, Finalize, Done, Error, Cancelled
+        Idle, Parse, PrepareSelection, AwaitSelection, Extract, Download, McInstall, Finalize, Done, Error, Cancelled
     };
 
     // ── 流程步骤 ──
     void runParse();          // 工作线程：探测格式 + 解析清单 + 计算路径
+    void prepareComponentSelection();
+    void onSelectionMetadataReady();
+    void beginInstall();      // 清单就绪/用户确认后才创建实例目录
     void onParsed(bool ok, const QString& error);
     void runExtract();        // 工作线程：解压 overrides → 目标游戏目录
     void onExtracted(int fileCount);
@@ -206,8 +214,11 @@ private:
 
     // ── 输入 / 解析结果 ──
     QString m_zipPath;
+    QString m_startGameDir;
     QString m_userVersionName;   // 用户指定版本名（下载 tab 输入，注册名）；空=自动生成
     bool m_includeOptional = false;
+    bool m_promptOptional = false;
+    QSet<int> m_selectedOptionalIndexes;
     ModpackMeta m_meta;
     QString m_targetName;     // 版本文件夹名 / 版本 id
     QString m_versionDir;     // {gameDir}/versions/{targetName}
