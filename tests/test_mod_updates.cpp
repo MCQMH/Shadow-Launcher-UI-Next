@@ -9,6 +9,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrlQuery>
+#include <QTcpServer>
+#include <QTcpSocket>
+#include <QTimer>
+#include <algorithm>
 #include <cstdio>
 
 using namespace ShadowLauncher;
@@ -65,7 +69,7 @@ int main(int argc, char** argv)
     bool corrupt = false;
     bool paginated = false, failSecondPage = false;
     int cfPages = 0;
-    Fetch mock = [&](const QUrl& url, const QByteArray& body, qint64) -> QByteArray {
+    Fetch mock = [&](const QUrl& url, const QByteArray& body, qint64, const FetchProgress& progress) -> QByteArray {
         const auto path = url.path();
         QJsonObject reply;
         if (path.endsWith("/version_files")) reply.insert(sha("alpha"),current);
@@ -100,6 +104,7 @@ int main(int argc, char** argv)
                 reply.insert("pagination", QJsonObject{{"index", index}, {"totalCount", 51}});
             }
         } else if (path == "/a.jar" || path == "/b.jar") {
+            if (progress) progress(bytes.size() / 2, 2048);
             return corrupt && path=="/b.jar" ? QByteArray(bytes.size(),'x') : bytes;
         }
         return QJsonDocument(reply).toJson();
@@ -136,6 +141,42 @@ int main(int argc, char** argv)
     expect(check(ctx,mock,false,cancel).updates.isEmpty(), "not newer");
     const auto offline=check(ctx,[](auto&&...){return QByteArray();},false,cancel);
     expect(offline.incomplete && offline.updates.isEmpty(), "network failure");
+    // Progress is measured from real HTTP chunks; no external API or game files are needed.
+    QTcpServer server;
+    if (server.listen(QHostAddress::LocalHost, 0)) {
+        const QByteArray chunk(4096, 'a');
+        QObject::connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto* socket = server.nextPendingConnection();
+            QObject::connect(socket, &QTcpSocket::readyRead, socket,
+                             [socket, chunk, request = QByteArray(), sent = false]() mutable {
+                request += socket->readAll();
+                if (sent || !request.contains("\r\n\r\n")) return;
+                sent = true;
+                socket->write("HTTP/1.1 200 OK\r\nContent-Length: 12288\r\nConnection: close\r\n\r\n");
+                socket->write(chunk);
+                QTimer::singleShot(350, socket, [socket, chunk] { socket->write(chunk); });
+                QTimer::singleShot(700, socket, [socket, chunk] {
+                    socket->write(chunk);
+                    socket->disconnectFromHost();
+                });
+            });
+        });
+        QUrl url;
+        url.setScheme("http");
+        url.setHost(QHostAddress(QHostAddress::LocalHost).toString());
+        url.setPort(server.serverPort());
+        QList<QPair<qint64, qint64>> samples;
+        const auto payload = network({}, cancel)(url, {}, chunk.size() * 3,
+            [&](qint64 received, qint64 speed) { samples.append({received, speed}); });
+        expect(payload == chunk.repeated(3), "real HTTP transfer");
+        expect(std::any_of(samples.cbegin(), samples.cend(), [&](const auto& sample) {
+            return sample.first > 0 && sample.first < payload.size() && sample.second > 0;
+        }), "real intermediate bytes and download speed");
+        expect(!samples.isEmpty() && samples.last().first == payload.size(), "real transfer final byte count");
+    } else {
+        expect(false, "start local HTTP progress fixture");
+    }
+
     corrupt=true;
     expect(!prepare(ctx,{a,b},mock,cancel).error.isEmpty() && read(a.file)=="alpha", "reject partial batch");
     corrupt=false;
@@ -149,8 +190,21 @@ int main(int argc, char** argv)
     write(a.file,"external change");
     expect(!prepare(ctx,{a},mock,cancel).error.isEmpty(), "stale original");
     write(a.file,"alpha");
-    auto batch=prepare(ctx,{a,b},mock,cancel);
+    QList<QPair<qsizetype, TransferProgress>> observed;
+    auto batch=prepare(ctx,{a,b},mock,cancel,
+        [&](qsizetype index, const TransferProgress& progress) { observed.append({index, progress}); });
     expect(batch.error.isEmpty(),"prepare");
+    expect(std::any_of(observed.cbegin(), observed.cend(), [&](const auto& item) {
+        return item.first == 0 && item.second.stage == TransferStage::Downloading
+            && item.second.received == bytes.size() / 2 && item.second.speed == 2048;
+    }), "per-file intermediate transfer bytes and speed");
+    expect(observed.size() == 8 && observed[0].first == 0
+        && observed[0].second.stage == TransferStage::Downloading && observed[0].second.received == 0
+        && observed[2].second.stage == TransferStage::Verifying && observed[2].second.speed == 0
+        && observed[3].second.stage == TransferStage::Ready && observed[3].second.received == bytes.size()
+        && observed[4].first == 1 && observed[4].second.received == 0
+        && observed.last().second.stage == TransferStage::Ready && observed.last().second.speed == 0,
+        "sequential file progress and verification transitions");
     if (!batch.staging) return 4;
     QFile::remove(batch.staging->filePath(b.targetFile + ".part"));
     expect(!commit(ctx,batch).isEmpty() && read(a.file)=="alpha" && read(b.file)=="beta"
@@ -163,6 +217,14 @@ int main(int argc, char** argv)
     expect(folders.size()==1 && QFileInfo::exists(backups.filePath(folders.first()+"/B.jar.disabled.bak")), "backup");
     *cancel=true;
     expect(!commit(ctx,prepare(ctx,{a},mock,cancel)).isEmpty() && read(a.file)=="alpha", "cancel safe");
+    *cancel=false;
+    bool reachedReady = false;
+    const auto cancelled = prepare(ctx,{a},mock,cancel,[&](qsizetype, const TransferProgress& progress) {
+        if (progress.received > 0 && progress.stage == TransferStage::Downloading) *cancel = true;
+        if (progress.stage == TransferStage::Ready) reachedReady = true;
+    });
+    expect(!reachedReady && !commit(ctx,cancelled).isEmpty() && read(a.file)=="alpha",
+           "cancel during transfer preserves originals and never reports ready");
     *cancel=false;
     auto prepared=prepare(ctx,{a},mock,cancel);
     ctx.inUse=true;

@@ -6,6 +6,7 @@
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QEventLoop>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -127,7 +128,8 @@ bool matchCf(const Context& ctx, const QJsonObject& old, const QJsonArray& files
 Fetch network(const QString& cfKey, Cancel cancel)
 {
     auto manager = std::make_shared<QNetworkAccessManager>();
-    return [manager, cfKey, cancel](const QUrl& url, const QByteArray& body, qint64 limit) -> QByteArray {
+    return [manager, cfKey, cancel](const QUrl& url, const QByteArray& body, qint64 limit,
+                                      const FetchProgress& progress) -> QByteArray {
         if (*cancel) return {};
         QNetworkRequest request(url);
         request.setRawHeader("User-Agent", "ShadowLauncher-Dev-Team/Shadow-Launcher-UI-Next (mod updates)");
@@ -139,7 +141,24 @@ Fetch network(const QString& cfKey, Cancel cancel)
         auto* reply = body.isEmpty() ? manager->get(request) : manager->post(request, body);
         QEventLoop loop;
         QTimer timer;
-        QObject::connect(&timer, &QTimer::timeout, &loop, [&]() { if (*cancel) reply->abort(); });
+        QElapsedTimer elapsed;
+        elapsed.start();
+        qint64 lastBytes = 0, lastSample = 0;
+        const auto report = [&]() {
+            if (!progress) return;
+            const qint64 received = qBound<qint64>(0, reply->bytesAvailable(), limit);
+            const qint64 now = elapsed.elapsed();
+            const qint64 interval = now - lastSample;
+            const qint64 speed = interval > 0
+                ? qMax<qint64>(0, received - lastBytes) * 1000 / interval : 0;
+            progress(received, speed);
+            lastBytes = received;
+            lastSample = now;
+        };
+        QObject::connect(&timer, &QTimer::timeout, &loop, [&]() {
+            if (*cancel) reply->abort();
+            else report();
+        });
         QObject::connect(reply, &QNetworkReply::downloadProgress, &loop,
                          [=](qint64 received, qint64 total) {
             if (received > limit || total > limit) reply->abort();
@@ -147,6 +166,7 @@ Fetch network(const QString& cfKey, Cancel cancel)
         QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
         timer.start(150);
         if (!reply->isFinished()) loop.exec();
+        report();
         const bool ok = reply->error() == QNetworkReply::NoError
             && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 200
             && reply->bytesAvailable() <= limit;
@@ -165,7 +185,7 @@ Scan check(const Context& ctx, const Fetch& fetch, bool useCurseForge, Cancel ca
     scan.unknown = scan.total;
     auto json = [&](const QUrl& url, const QJsonObject& body = {}) {
         const auto bytes = body.isEmpty() ? QByteArray() : QJsonDocument(body).toJson(QJsonDocument::Compact);
-        const auto doc = QJsonDocument::fromJson(fetch(url, bytes, kMaxJson));
+        const auto doc = QJsonDocument::fromJson(fetch(url, bytes, kMaxJson, {}));
         if (!doc.isObject() || doc.object().contains("error")) scan.incomplete = true;
         return doc.object();
     };
@@ -270,7 +290,8 @@ bool conflict(const QDir& dir, const Candidate& c)
 }
 } // namespace
 
-Batch prepare(const Context& ctx, const QList<Candidate>& selected, const Fetch& fetch, Cancel cancel)
+Batch prepare(const Context& ctx, const QList<Candidate>& selected, const Fetch& fetch,
+              Cancel cancel, const TransferObserver& observer)
 {
     Batch batch;
     batch.selected = selected;
@@ -281,8 +302,11 @@ Batch prepare(const Context& ctx, const QList<Candidate>& selected, const Fetch&
         return batch;
     }
     QSet<QString> names;
-    for (const auto& c : selected) {
-        if (*cancel) break;
+    for (qsizetype index = 0; index < selected.size() && !*cancel; ++index) {
+        const auto& c = selected.at(index);
+        const auto report = [&](TransferStage stage, qint64 received, qint64 speed = 0) {
+            if (observer) observer(index, {qBound<qint64>(0, received, c.size), speed, stage});
+        };
         const auto target = enabledName(c.targetFile).toLower();
         if (!validFile(enabledName(c.file)) || !validFile(target) || names.contains(target)
             || conflict(dir, c) || !validUrl(c.url) || c.size <= 0 || c.size > kMaxJar) {
@@ -290,8 +314,15 @@ Batch prepare(const Context& ctx, const QList<Candidate>& selected, const Fetch&
             return batch;
         }
         names.insert(target);
-        const auto bytes = fetch(c.url, {}, c.size);
+        qint64 received = 0;
+        report(TransferStage::Downloading, received);
+        const auto bytes = fetch(c.url, {}, c.size, [&](qint64 count, qint64 speed) {
+            received = qMax(received, count);
+            report(TransferStage::Downloading, received, speed);
+        });
         if (*cancel) break;
+        received = qMax<qint64>(received, bytes.size());
+        report(TransferStage::Verifying, received);
         if (bytes.size() != c.size || digest(bytes) != c.targetSha1) {
             batch.error = tr("下载或校验失败，未替换任何 Mod：%1").arg(c.targetFile);
             return batch;
@@ -309,6 +340,7 @@ Batch prepare(const Context& ctx, const QList<Candidate>& selected, const Fetch&
             batch.error = tr("下载的文件不是可识别的 Mod：%1").arg(c.targetFile);
             return batch;
         }
+        report(TransferStage::Ready, c.size);
     }
     // 下载期间用户可能在别处改动了文件。整批摘要复核后才允许进入替换阶段。
     for (const auto& c : selected) {

@@ -10,6 +10,10 @@ Popup {
     required property var mods
     readonly property bool busy: !!service && service.busy
     readonly property var rows: service && service.versionId === versionId ? service.items : []
+    readonly property var downloadRows: service && service.versionId === versionId ? service.downloadItems : []
+    readonly property bool showingDownloads: downloadRows.length > 0
+    readonly property var progressRows: showingDownloads ? service.downloadProgress : []
+    readonly property var displayRows: showingDownloads ? downloadRows : rows
     property var selected: []
     readonly property var names: {
         var byFile = Object.create(null)
@@ -32,11 +36,51 @@ Popup {
     function selectAll() {
         selected = selected.length === rows.length ? [] : rows.map((item, i) => i)
     }
+    function fraction(received, total) {
+        return total > 0 ? Math.max(0, Math.min(1, received / total)) : 0
+    }
+    function formatBytes(bytes) {
+        if (bytes < 1024) return bytes + " B"
+        if (bytes < 1048576) return (bytes / 1024).toFixed(1) + " KB"
+        if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + " MB"
+        return (bytes / 1073741824).toFixed(2) + " GB"
+    }
+    function formatSpeed(speed) {
+        return formatBytes(speed) + "/s"
+    }
+    function percent(received, total) {
+        if (total > 0 && received >= total) return "100%"
+        return Math.min(99, Math.round(fraction(received, total) * 100)) + "%"
+    }
+
+    component DownloadBar: ProgressBar {
+        id: bar
+        from: 0
+        to: 1
+        implicitHeight: 6
+        padding: 0
+        property color fillColor: Theme.accent
+        background: Rectangle {
+            radius: 3
+            color: Theme.bgRaised
+            border.color: Theme.line2
+        }
+        contentItem: Item {
+            Rectangle {
+                width: parent.width * bar.visualPosition
+                height: parent.height
+                radius: 3
+                color: bar.fillColor
+            }
+        }
+    }
     onRowsChanged: if (rows.length === 0) selected = []
     onVersionIdChanged: if (opened) close()
     anchors.centerIn: parent
     width: Math.min(684, parent.width - 20)
-    height: Math.min(parent.height - 16, rows.length ? 194 + Math.min(5, rows.length) * 80 : 146)
+    height: Math.min(parent.height - 16, showingDownloads
+                     ? 250 + Math.min(4, downloadRows.length) * 114
+                     : (rows.length ? 194 + Math.min(5, rows.length) * 80 : 146))
     modal: true
     focus: true
     padding: 20
@@ -72,12 +116,52 @@ Popup {
             font.pixelSize: 13
             color: Theme.fg
         }
+        Item {
+            id: totals
+            y: 63
+            width: parent.width
+            height: 45
+            visible: dialog.showingDownloads
+            readonly property var received: dialog.showingDownloads ? dialog.service.downloadReceived : 0
+            readonly property var total: dialog.showingDownloads ? dialog.service.downloadTotal : 0
+            readonly property var speed: dialog.showingDownloads ? dialog.service.downloadSpeed : 0
+
+            SElidedText {
+                anchors.left: parent.left
+                anchors.right: totalSpeed.left
+                anchors.rightMargin: 12
+                fullText: qsTr("总下载进度 · %1 · %2 / %3")
+                    .arg(dialog.percent(totals.received, totals.total))
+                    .arg(dialog.formatBytes(totals.received)).arg(dialog.formatBytes(totals.total))
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                color: Theme.fg
+            }
+            SElidedText {
+                id: totalSpeed
+                width: Math.min(180, parent.width * 0.35)
+                anchors.right: parent.right
+                horizontalAlignment: Text.AlignRight
+                fullText: qsTr("总速度 %1").arg(dialog.formatSpeed(totals.speed))
+                font.pixelSize: 13
+                color: Theme.accentText
+            }
+            DownloadBar {
+                objectName: "modUpdateTotalProgress"
+                y: 27
+                width: parent.width
+                height: 8
+                value: dialog.fraction(totals.received, totals.total)
+                fillColor: dialog.progressRows.length > 0
+                           && dialog.progressRows.every(item => item.installed) ? Theme.ok : Theme.accent
+            }
+        }
         ListView {
             id: list
-            y: 65
+            y: dialog.showingDownloads ? totals.y + totals.height + 8 : 65
             width: parent.width
-            height: Math.max(0, parent.height - 150)
-            model: dialog.rows
+            height: Math.max(0, footnote.y - y - 12)
+            model: dialog.displayRows
             clip: true
             spacing: 6
             reuseItems: true
@@ -89,11 +173,16 @@ Popup {
                 required property var modelData
                 objectName: "modUpdateChoice" + index
                 width: list.width - 10
-                height: 74
+                height: dialog.showingDownloads ? 114 : 74
                 readonly property bool disabledFile: modelData.file.toLowerCase().endsWith(".disabled")
-                enabled: !dialog.busy
-                checked: dialog.selected.indexOf(index) >= 0
-                onToggled: dialog.toggle(index)
+                readonly property int textStart: dialog.showingDownloads ? 14 : 38
+                readonly property var progress: dialog.showingDownloads ? dialog.progressRows[index] : null
+                readonly property var received: progress ? progress.received : 0
+                readonly property var speed: progress ? progress.speed : 0
+                readonly property var total: modelData.size || 0
+                enabled: !dialog.busy && !dialog.showingDownloads
+                checked: !dialog.showingDownloads && dialog.selected.indexOf(index) >= 0
+                onToggled: if (!dialog.showingDownloads) dialog.toggle(index)
                 Accessible.name: modelData.file + " " + modelData.current + " " + modelData.target
                 background: Rectangle {
                     color: choice.hovered ? Theme.bgHover : Theme.bgCard
@@ -101,6 +190,7 @@ Popup {
                     border.color: choice.activeFocus ? Theme.accent : Theme.line2
                 }
                 indicator: Rectangle {
+                    visible: !dialog.showingDownloads
                     x: 14
                     anchors.verticalCenter: parent.verticalCenter
                     width: 16
@@ -118,9 +208,9 @@ Popup {
                 }
                 contentItem: Item {
                     SElidedText {
-                        x: 38
+                        x: choice.textStart
                         y: 1
-                        width: Math.max(0, parent.width - 150)
+                        width: Math.max(0, parent.width - choice.textStart - 112)
                         fullText: dialog.names[choice.modelData.file] || choice.modelData.file
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
@@ -136,39 +226,73 @@ Popup {
                         color: Theme.fg3
                     }
                     SElidedText {
-                        x: 38
+                        x: choice.textStart
                         y: 23
-                        width: Math.max(0, (parent.width - 60) / 2)
+                        width: Math.max(0, (parent.width - choice.textStart - 22) / 2)
                         fullText: qsTr("当前 %1").arg(choice.modelData.current)
                         font.pixelSize: 12
                         color: Theme.fg2
                     }
                     SElidedText {
-                        x: 50 + Math.max(0, (parent.width - 60) / 2)
+                        x: choice.textStart + 12 + Math.max(0, (parent.width - choice.textStart - 22) / 2)
                         y: 23
-                        width: Math.max(0, (parent.width - 60) / 2)
+                        width: Math.max(0, parent.width - x - 10)
                         fullText: qsTr("更新至 %1").arg(choice.modelData.target)
                         font.pixelSize: 12
                         color: Theme.accentText
                     }
                     SElidedText {
-                        x: 38
+                        x: choice.textStart
                         y: 44
-                        width: Math.max(0, parent.width - 48)
+                        width: Math.max(0, parent.width - choice.textStart - 10)
                         fullText: choice.disabledFile ? qsTr("已禁用 · %1").arg(choice.modelData.file)
                                                       : choice.modelData.file
                         elide: Text.ElideMiddle
                         font.pixelSize: 11
                         color: Theme.fg3
                     }
+                    SElidedText {
+                        visible: dialog.showingDownloads
+                        x: choice.textStart
+                        y: 64
+                        width: Math.max(0, itemSpeed.x - x - 8)
+                        fullText: (choice.progress ? choice.progress.status : "") + " · "
+                                  + dialog.percent(choice.received, choice.total) + " · "
+                                  + dialog.formatBytes(choice.received) + " / " + dialog.formatBytes(choice.total)
+                        font.pixelSize: 11
+                        color: choice.progress && choice.progress.installed ? Theme.ok : Theme.fg2
+                    }
+                    SElidedText {
+                        id: itemSpeed
+                        visible: dialog.showingDownloads
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        y: 64
+                        width: Math.min(132, parent.width * 0.25)
+                        horizontalAlignment: Text.AlignRight
+                        fullText: dialog.formatSpeed(choice.speed)
+                        font.pixelSize: 11
+                        color: Theme.accentText
+                    }
+                    DownloadBar {
+                        objectName: "modUpdateItemProgress" + choice.index
+                        visible: dialog.showingDownloads
+                        x: choice.textStart
+                        y: 85
+                        width: Math.max(0, parent.width - choice.textStart - 10)
+                        height: 6
+                        value: dialog.fraction(choice.received, choice.total)
+                        fillColor: choice.progress && choice.progress.installed ? Theme.ok : Theme.accent
+                    }
                 }
             }
         }
         SElidedText {
+            id: footnote
             anchors.bottom: footer.top
             anchors.bottomMargin: 16
             width: parent.width
-            visible: dialog.rows.length > 0
+            visible: dialog.displayRows.length > 0
             fullText: qsTr("仅更新勾选项，保留旧文件和原启停状态。")
             font.pixelSize: 11
             color: Theme.fg3
@@ -181,9 +305,15 @@ Popup {
             SButton {
                 objectName: "toggleAllModUpdates"
                 kind: 1; radius: 2; height: 32
-                visible: dialog.rows.length > 0 && !dialog.busy
+                visible: dialog.rows.length > 0 && !dialog.busy && !dialog.showingDownloads
                 text: dialog.selected.length === dialog.rows.length ? qsTr("取消全选") : qsTr("全选")
                 onClicked: dialog.selectAll()
+            }
+            SButton {
+                kind: 1; radius: 2; height: 32
+                visible: dialog.showingDownloads && !dialog.busy && dialog.rows.length > 0
+                text: qsTr("返回选择")
+                onClicked: dialog.service.clearDownloadProgress()
             }
             SButton {
                 kind: 1; radius: 2; height: 32
@@ -199,7 +329,7 @@ Popup {
             SButton {
                 objectName: "applyModUpdates"
                 radius: 2; height: 32; fontPx: 13
-                visible: dialog.rows.length > 0 && !dialog.busy
+                visible: dialog.rows.length > 0 && !dialog.busy && !dialog.showingDownloads
                 dimmed: dialog.selected.length === 0
                 text: qsTr("更新选中项 (%1)").arg(dialog.selected.length)
                 onClicked: dialog.service.apply(dialog.versionId, dialog.selected)

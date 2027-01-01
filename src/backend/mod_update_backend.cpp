@@ -2,13 +2,18 @@
 #include "mod_update_backend.h"
 #include <QDir>
 #include <QFutureWatcher>
+#include <QMutexLocker>
 #include <QSet>
 #include <QtConcurrentRun>
 
 namespace ShadowLauncher {
 
 ModUpdateBackend::ModUpdateBackend(Resolve resolve, std::function<QString()> cfKey, QObject* parent)
-    : QObject(parent), m_resolve(std::move(resolve)), m_cfKey(std::move(cfKey)) {}
+    : QObject(parent), m_resolve(std::move(resolve)), m_cfKey(std::move(cfKey))
+{
+    m_progressTimer.setInterval(150);
+    connect(&m_progressTimer, &QTimer::timeout, this, &ModUpdateBackend::syncDownloadProgress);
+}
 
 ModUpdateBackend::~ModUpdateBackend() { cancel(); }
 
@@ -37,18 +42,108 @@ QString ModUpdateBackend::scope() const
         + (m_ctx.shared ? tr("共享目录，更新会影响其他共用实例") : tr("当前实例"));
 }
 
-QVariantList ModUpdateBackend::items() const
+namespace {
+QVariantList candidateRows(const QList<ModUpdates::Candidate>& candidates)
 {
     QVariantList rows;
-    for (const auto& c : m_items)
+    for (const auto& c : candidates)
         rows.append(QVariantMap{{"file", c.file}, {"current", c.current}, {"target", c.target},
-                                {"source", c.source}, {"targetFile", c.targetFile}});
+                                {"source", c.source}, {"targetFile", c.targetFile}, {"size", c.size}});
     return rows;
+}
+}
+
+QVariantList ModUpdateBackend::items() const { return candidateRows(m_items); }
+QVariantList ModUpdateBackend::downloadItems() const { return candidateRows(m_downloadItems); }
+
+QVariantList ModUpdateBackend::downloadProgress() const
+{
+    using Stage = ModUpdates::TransferStage;
+    QVariantList rows;
+    for (const auto& progress : m_downloadProgress) {
+        QString status;
+        switch (progress.stage) {
+        case Stage::Waiting: status = tr("等待下载"); break;
+        case Stage::Downloading: status = tr("下载中"); break;
+        case Stage::Verifying: status = tr("校验中"); break;
+        case Stage::Ready: status = tr("已校验，等待替换"); break;
+        case Stage::Installed: status = tr("已更新"); break;
+        case Stage::Cancelled: status = tr("已取消"); break;
+        case Stage::Failed: status = tr("更新未完成"); break;
+        }
+        rows.append(QVariantMap{{"received", progress.received}, {"speed", progress.speed},
+                                {"status", status}, {"installed", progress.stage == Stage::Installed}});
+    }
+    return rows;
+}
+
+qint64 ModUpdateBackend::downloadReceived() const
+{
+    qint64 received = 0;
+    for (const auto& progress : m_downloadProgress) received += progress.received;
+    return received;
+}
+
+qint64 ModUpdateBackend::downloadTotal() const
+{
+    qint64 total = 0;
+    for (const auto& item : m_downloadItems) total += item.size;
+    return total;
+}
+
+qint64 ModUpdateBackend::downloadSpeed() const
+{
+    qint64 speed = 0;
+    for (const auto& progress : m_downloadProgress) speed += progress.speed;
+    return speed;
+}
+
+void ModUpdateBackend::clearDownloadProgress()
+{
+    if (busy() || m_downloadItems.isEmpty()) return;
+    m_downloadItems.clear();
+    m_downloadProgress.clear();
+    emit downloadItemsChanged();
+    emit progressChanged();
+}
+
+void ModUpdateBackend::syncDownloadProgress()
+{
+    if (!m_downloadState) return;
+    QList<ModUpdates::TransferProgress> snapshot;
+    {
+        const QMutexLocker lock(&m_downloadState->mutex);
+        snapshot = m_downloadState->progress;
+    }
+    if (m_downloadProgress == snapshot) return;
+    m_downloadProgress = snapshot;
+    emit progressChanged();
+    if (downloadReceived() == downloadTotal() && downloadSpeed() == 0) {
+        const QString summary = tr("下载完成，正在校验并准备替换 Mod…");
+        if (m_summary != summary) {
+            m_summary = summary;
+            emit changed();
+        }
+    }
+}
+
+void ModUpdateBackend::finishDownload(const QString& message, ModUpdates::TransferStage stage)
+{
+    m_progressTimer.stop();
+    syncDownloadProgress();
+    m_downloadState.reset();
+    for (auto& progress : m_downloadProgress) {
+        progress.speed = 0;
+        progress.stage = stage;
+    }
+    emit progressChanged();
+    finish(message);
 }
 
 void ModUpdateBackend::check(const QString& id)
 {
     if (busy()) return;
+    clearDownloadProgress();
     m_id = id;
     m_items.clear();
     m_ctx = m_resolve(id);
@@ -89,24 +184,39 @@ void ModUpdateBackend::apply(const QString& id, const QVariantList& indices)
         seen.insert(i);
         selected.append(m_items.at(i));
     }
+    m_downloadItems = selected;
+    m_downloadProgress = QList<ModUpdates::TransferProgress>(selected.size());
+    m_downloadState = std::make_shared<DownloadState>();
+    m_downloadState->progress = m_downloadProgress;
     m_cancel = std::make_shared<std::atomic_bool>(false);
     m_summary = tr("正在下载并校验 %1 个 Mod…").arg(selected.size());
+    emit downloadItemsChanged();
+    emit progressChanged();
     emit changed();
+    m_progressTimer.start();
     auto* watcher = new QFutureWatcher<ModUpdates::Batch>(this);
     connect(watcher, &QFutureWatcher<ModUpdates::Batch>::finished, this, [this, watcher] {
         const auto batch = watcher->result();
         watcher->deleteLater();
-        if (*m_cancel) return finish(tr("已取消，未修改 Mod"));
-        if (!batch.error.isEmpty()) return finish(batch.error);
+        using Stage = ModUpdates::TransferStage;
+        if (*m_cancel) return finishDownload(tr("已取消，未修改 Mod"), Stage::Cancelled);
+        if (!batch.error.isEmpty()) return finishDownload(batch.error, Stage::Failed);
         const auto now = m_resolve(m_id);
-        if (!stillValid(now)) return finish(tr("实例已变化或游戏正在运行，请关闭游戏后重新检查"));
+        if (!stillValid(now))
+            return finishDownload(tr("实例已变化或游戏正在运行，请关闭游戏后重新检查"), Stage::Failed);
+        syncDownloadProgress();
         const auto error = ModUpdates::commit(now, batch);
         m_items.clear();
         emit filesChanged(m_id);
-        finish(error.isEmpty() ? tr("已更新 %1 个 Mod，旧文件已备份").arg(batch.selected.size()) : error);
+        finishDownload(error.isEmpty() ? tr("已更新 %1 个 Mod，旧文件已备份").arg(batch.selected.size()) : error,
+                       error.isEmpty() ? Stage::Installed : Stage::Failed);
     });
-    watcher->setFuture(QtConcurrent::run([ctx = m_ctx, selected, cancel = m_cancel] {
-        return ModUpdates::prepare(ctx, selected, ModUpdates::network({}, cancel), cancel);
+    watcher->setFuture(QtConcurrent::run([ctx = m_ctx, selected, cancel = m_cancel, state = m_downloadState] {
+        const auto observe = [state](qsizetype index, const ModUpdates::TransferProgress& progress) {
+            const QMutexLocker lock(&state->mutex);
+            state->progress[index] = progress;
+        };
+        return ModUpdates::prepare(ctx, selected, ModUpdates::network({}, cancel), cancel, observe);
     }));
 }
 
