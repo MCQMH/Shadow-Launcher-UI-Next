@@ -810,8 +810,13 @@ Item {
                             danger: true
                             iconName: "x"
                             text: qsTr("取消")
-                            onClicked: if (page.b && page.b.cancelVersionInstall)
-                                           page.b.cancelVersionInstall(tcard.cardIid)
+                            onClicked: {
+                                if (page.b && page.b.cancelVersionInstall)
+                                    page.b.cancelVersionInstall(tcard.cardIid)
+                                // 取消即销毁卡片（后端同步移除任务卡）：立刻收一轮
+                                // 模型，不等 400ms 轮询，避免卡片/转圈滞留。
+                                page.recalc()
+                            }
                         }
                         // 失败/取消后的卡片必须能关掉：自动退场之外，这里再给一个立即关闭的入口，
                         // 走后端已有的 dismissCard(installId)。
@@ -855,7 +860,10 @@ Item {
                         if (page.importer && tcard.choosingComponents)
                             page.importer.confirmComponentSelection(token, indexes)
                     }
-                    onCancelled: if (page.importer && tcard.choosingComponents) page.importer.cancelImport()
+                    onCancelled: {
+                        if (page.importer && tcard.choosingComponents) page.importer.cancelImport()
+                        page.recalc()
+                    }
                 }
             }
 

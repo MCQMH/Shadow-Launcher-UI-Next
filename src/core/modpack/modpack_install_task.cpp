@@ -1332,6 +1332,15 @@ void ModpackInstallTask::cancel()
 {
     if (!m_busy || m_cancel) return;
     m_cancel = true;
+    // 取消：任务卡片立即销毁（不等待下载停止/回滚清理完成）。
+    // 后台继续收尾；卡片从模型移除后，迟到更新全部因任务卡不注册而自动忽略。
+    if (m_vb && !m_cardId.isEmpty()) {
+        m_cardDone = true;
+        if (m_mcPollTimer) m_mcPollTimer->stop();
+        if (m_attachSyncTimer) m_attachSyncTimer->stop();
+        if (m_cardSyncTimer) m_cardSyncTimer->stop();
+        m_vb->removeTaskCard(m_cardId);
+    }
     if (m_phase == Phase::PrepareSelection || m_phase == Phase::AwaitSelection) {
         m_downloader->cancelSelectionMetadata();
         finishCancelled();
@@ -1705,8 +1714,11 @@ void ModpackInstallTask::syncCard()
 {
     if (m_cardId.isEmpty() || !m_vb) return;
     // 可能从工作线程（解压进度回调）触发 → 归队主线程再碰模型
-    QMetaObject::invokeMethod(this, [this]() {
+    const QString cid = m_cardId;
+    const quint64 epoch = m_epoch;
+    QMetaObject::invokeMethod(this, [this, cid, epoch]() {
         if (m_cardDone) return;   // 已收尾：排队中的旧 syncCard 不再覆盖完成态
+        if (cid != m_cardId || epoch != m_epoch) return;   // 旧任务的迟到更新不得污染新卡片
         if (m_cardId.isEmpty() || !m_vb) return;
         m_vb->updateTaskCard(m_cardId, m_progress, m_statusText, false, {},
                              m_cardSpeed, !m_cardDone);
@@ -1716,7 +1728,10 @@ void ModpackInstallTask::syncCard()
 void ModpackInstallTask::setCardStep(int idx, const QString& status, int pct)
 {
     if (m_cardId.isEmpty() || idx < 0 || idx >= m_cardSteps.size()) return;
-    QMetaObject::invokeMethod(this, [this, idx, status, pct]() {
+    const QString cid = m_cardId;
+    const quint64 epoch = m_epoch;
+    QMetaObject::invokeMethod(this, [this, cid, epoch, idx, status, pct]() {
+        if (cid != m_cardId || epoch != m_epoch) return;
         if (idx < 0 || idx >= m_cardSteps.size()) return;
         QVariantMap s = m_cardSteps[idx].toMap();
         // ── 无变化直接跳过（2026-11-14）──
@@ -1737,7 +1752,10 @@ void ModpackInstallTask::setCardStep(int idx, const QString& status, int pct)
 void ModpackInstallTask::setCardStepName(int idx, const QString& name)
 {
     if (m_cardId.isEmpty() || idx < 0 || idx >= m_cardSteps.size()) return;
-    QMetaObject::invokeMethod(this, [this, idx, name]() {
+    const QString cid = m_cardId;
+    const quint64 epoch = m_epoch;
+    QMetaObject::invokeMethod(this, [this, cid, epoch, idx, name]() {
+        if (cid != m_cardId || epoch != m_epoch) return;
         if (idx < 0 || idx >= m_cardSteps.size()) return;
         QVariantMap s = m_cardSteps[idx].toMap();
         if (s.value(QStringLiteral("name")).toString() == name) return;  // 未变化跳过
@@ -1753,7 +1771,10 @@ void ModpackInstallTask::syncMcSteps()
     if (!m_vb || m_mcSessionId.isEmpty() || m_cardId.isEmpty()) return;
     const QVariantList ss = m_vb->sessionSteps(m_mcSessionId);
     if (ss.isEmpty() || m_cardSteps.size() < 4) return;
-    QMetaObject::invokeMethod(this, [this, ss]() {
+    const QString cid = m_cardId;
+    const quint64 epoch = m_epoch;
+    QMetaObject::invokeMethod(this, [this, cid, epoch, ss]() {
+        if (cid != m_cardId || epoch != m_epoch) return;
         if (m_cardId.isEmpty() || m_cardSteps.size() < 4) return;
         QVariantList newSteps = m_cardSteps.mid(0, 3);   // 解析校验 / Overrides 解压 / 模组批量下载
         for (const QVariant& v : ss) newSteps.append(v);  // MC/加载器原子步骤（PCL 同款细分）
@@ -1782,7 +1803,10 @@ void ModpackInstallTask::syncMcSteps()
 void ModpackInstallTask::syncCardAttachments()
 {
     if (m_cardId.isEmpty() || !m_vb) return;
-    QMetaObject::invokeMethod(this, [this]() {
+    const QString cid = m_cardId;
+    const quint64 epoch = m_epoch;
+    QMetaObject::invokeMethod(this, [this, cid, epoch]() {
+        if (cid != m_cardId || epoch != m_epoch) return;
         if (m_cardId.isEmpty() || !m_vb) return;
         m_cardInfo[QStringLiteral("modCount")] = m_cardMods.size();
         m_vb->updateTaskCardAttachments(m_cardId, m_cardMods, m_cardLogs, m_cardInfo);
