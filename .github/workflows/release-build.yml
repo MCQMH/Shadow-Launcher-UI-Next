@@ -102,10 +102,20 @@ jobs:
           Compress-Archive -Path "$dist/*" -DestinationPath $zip -CompressionLevel Optimal
           Get-Item $zip | Select-Object Name, Length
 
+      # MCQMH: 把 tag 挪到本次构建的提交上。
+      # 不挪的话 tag 停在上一次创建时的提交（这里曾停在基线 7f41ca9），
+      # Release 页的 "Source code (zip)" 就是旧代码，看着像"源码没更新"。
+      - name: Move tag to current commit
+        shell: bash
+        run: |
+          git tag -f "$TAG" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$TAG"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
           name: Shadow Launcher ${{ env.TAG }}
           body: |
             Automated Windows x64 build from branch `release` (commit `${{ github.sha }}`).
