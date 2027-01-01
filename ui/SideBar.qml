@@ -17,8 +17,17 @@ Item {
     property Window hostWindow: null
     /// 主菜单点击（StageShell 据此切换内容区页面）；传的是 key，不是文案
     signal navActivated(string key)
+    // MCQMH: 是否给宽度变化加动画（全屏页收起侧栏时由外部置 false）
+    property bool foldAnimate: true
+    // MCQMH: 折叠/展开请求（点顶部品牌区触发，状态由 StageShell 持有）
+    signal foldToggled()
 
     implicitWidth: narrow ? Theme.sideWNarrow : Theme.sideW
+    // MCQMH: 折叠/展开时宽度平滑过渡；全屏页把侧栏收成 0 的切换由 StageShell 关掉动画
+    Behavior on width {
+        enabled: root.foldAnimate
+        NumberAnimation { duration: Theme.durSlow; easing.type: Theme.easeEnter }
+    }
     clip: true
 
     // ── 选中滑块（动效系统 P1）──
@@ -36,6 +45,34 @@ Item {
     readonly property var selGeom: root._geom[root.currentKey] || null
     readonly property int rowInset: root.narrow ? 8 : 12
 
+    // MCQMH: 图标轨道态的悬停提示（tooltip）状态：文案 + 窗口内容层坐标
+    property string tipLabel: ""
+    property real tipX: 0
+    property real tipY: 0
+    // MCQMH: 提示气泡挂到窗口内容层（根部 clip: true，放里面会被裁掉）
+    readonly property Item tipHost: (root.Window.window && root.Window.window.contentItem)
+                                     ? root.Window.window.contentItem : root
+    // MCQMH: 在图标右侧显示功能名提示
+    function showTip(text, item) {
+        if (!item || !text) return
+        var p = item.mapToItem(root.tipHost, item.width, item.height / 2)
+        root.tipLabel = text
+        root.tipX = p.x + 8
+        root.tipY = p.y
+    }
+    // MCQMH: 收起提示
+    function hideTip() { root.tipLabel = "" }
+    // MCQMH: 隐藏赞助项时若正停在那，退回启动（不留一个指向已消失项的高亮）
+    onHideSponsorChanged: {
+        if (root.hideSponsor && root.currentKey === "sponsor") root.currentKey = "launch"
+        root.hideTip()
+    }
+    // MCQMH: 隐藏使用指南时同样把高亮退回启动
+    onHideHelpChanged: {
+        if (root.hideHelp && root.currentKey === "help") root.currentKey = "launch"
+        root.hideTip()
+    }
+
     // key：逻辑标识（路由判断用，永不翻译）；label：显示文案（走翻译）
     readonly property var mainItems: [
         { key: "launch",      ic: "play",     label: qsTr("启动"),     group: "main" },
@@ -43,11 +80,26 @@ Item {
         { key: "multiplayer", ic: "globe",    label: qsTr("联机"),     group: "main" },
         { key: "settings",    ic: "settings", label: qsTr("设置"),     group: "main" }
     ]
-    readonly property var subItems: [
-        { key: "progress", ic: "list",      label: qsTr("下载进度"), group: "sub" },
-        { key: "help",     ic: "book-open", label: qsTr("帮助文档"), group: "sub" },
-        { key: "sponsor",  ic: "heart",     label: qsTr("赞助"),     group: "sub" },
-    ]
+    // MCQMH: 隐藏赞助入口（设置→关于里可切换，见 SettingsBackend.sponsorHidden）
+    property bool hideSponsor: false
+    // MCQMH: 隐藏侧栏「使用指南」（帮助文档）入口
+    property bool hideHelp: false
+    readonly property var subItems: {
+        var all = [
+            { key: "progress", ic: "list",      label: qsTr("下载进度"), group: "sub" },
+            { key: "help",     ic: "book-open", label: qsTr("帮助文档"), group: "sub" },
+            { key: "sponsor",  ic: "heart",     label: qsTr("赞助"),     group: "sub" },
+        ]
+        var out = []
+        for (var i = 0; i < all.length; ++i) {
+            var k = all[i].key
+            if (k === "sponsor" && root.hideSponsor) continue
+            if (k === "help" && root.hideHelp) continue
+            out.push(all[i])
+        }
+        // MCQMH: 正在看被隐藏的项时 → 把高亮退回启动，避免滑块停在已不存在的项上
+        return out
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -102,25 +154,61 @@ Item {
         anchors.bottomMargin: 12
         spacing: 1
 
-        Text {
-            id: brandWord
-            visible: !root.narrow
-            // 品牌名，不翻译（不加 qsTr 是有意的）
-            text: "SHADOW"
-            color: Theme.fg
-            font.family: Theme.fontFamily
-            font.pixelSize: 14
-            font.weight: Font.Bold
-            font.letterSpacing: 2.2
-            leftPadding: 10
+        // MCQMH: 顶部品牌区 —— 展开态是「SHADOW」字标，折叠态换成启动器图标（稿子：方框→图标）
+        Item {
+            id: brandRow
+            Layout.fillWidth: true
+            Layout.preferredHeight: 26
             Layout.bottomMargin: 18
-            // 启动动画的落点就是这里。打一次场景坐标，供核对（差 1px 交接就抖）。
-            Component.onCompleted: {
-                var p = brandWord.mapToItem(null, 0, 0)
-                console.info("[启动动画] 侧栏字标 scene", p.x, p.y, brandWord.width, brandWord.height)
+
+            // MCQMH: 折叠态显示启动器自己的图标（resources/app.ico 同源的那张），不再用通用立方体图标
+            Image {
+                id: brandIcon
+                visible: root.narrow
+                source: "qrc:/ui/app-icon.png"
+                sourceSize.width: 44
+                sourceSize.height: 44
+                width: root.narrow ? 22 : 0
+                height: width
+                fillMode: Image.PreserveAspectFit
+                smooth: true
+                anchors.centerIn: parent
+            }
+
+            Text {
+                id: brandWord
+                visible: !root.narrow
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                // 品牌名，不翻译（不加 qsTr 是有意的）
+                text: "SHADOW"
+                color: Theme.fg
+                font.family: Theme.fontFamily
+                font.pixelSize: 14
+                font.weight: Font.Bold
+                font.letterSpacing: 2.2
+                leftPadding: 10
+                // 启动动画的落点就是这里。打一次场景坐标，供核对（差 1px 交接就抖）。
+                Component.onCompleted: {
+                    var p = brandWord.mapToItem(null, 0, 0)
+                    console.info("[启动动画] 侧栏字标 scene", p.x, p.y, brandWord.width, brandWord.height)
+                }
+            }
+
+            // MCQMH: 整条品牌区可点，用来折叠/展开侧栏（稿子里没有单独画折叠按钮）
+            MouseArea {
+                id: brandHover
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: root.foldToggled()
+                // MCQMH: 悬停提示 —— 折叠态这张是启动器图标，提示启动器名；展开态提示「收起侧栏」
+                onContainsMouseChanged: {
+                    if (containsMouse) root.showTip(root.narrow ? "Shadow Launcher" : qsTr("收起侧栏"), brandRow)
+                    else root.hideTip()
+                }
             }
         }
-        Item { visible: root.narrow; Layout.preferredHeight: 6 }
 
         Repeater { model: root.mainItems; delegate: navRow }
 
@@ -170,34 +258,45 @@ Item {
             Component.onCompleted: row.sync()
             onYChanged: row.sync()
             onHeightChanged: row.sync()
-            RowLayout {
+            // MCQMH: 行内布局改成锚点直排 —— RowLayout 下图标 HCenter 不生效（格子就 17 宽），折叠态会贴左
+            Item {
                 anchors.fill: parent
                 anchors.leftMargin: root.narrow ? 0 : 10
-                spacing: 10
+
                 SIcon {
+                    id: navIcon
                     name: modelData.ic
                     size: 17
                     color: row.sel ? Theme.fg : Theme.fg2
-                    Layout.alignment: root.narrow ? Qt.AlignHCenter : Qt.AlignLeft
+                    anchors.verticalCenter: parent.verticalCenter
+                    // 折叠态在整行里居中；展开态贴左
+                    x: root.narrow ? (parent.width - width) / 2 : 0
                     // 选中瞬间轻微弹一下（过冲缓动），提示"落到这一项了"
                     scale: row.sel ? 1.0 : 0.94
                     Behavior on scale { NumberAnimation { duration: Theme.durBase; easing.type: Theme.easePop } }
                 }
                 Text {
                     visible: !root.narrow
+                    anchors.left: navIcon.right
+                    anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
                     text: modelData.label
                     color: row.sel ? Theme.fg : Theme.fg2
                     font.family: Theme.fontFamily
                     font.pixelSize: 14
                     font.weight: row.sel ? Font.DemiBold : Font.Normal
                 }
-                Item { Layout.fillWidth: true }
             }
             MouseArea {
                 id: rowHover
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
+                // MCQMH: 折叠态（图标轨道）把光标放上去，提示该图标的功能名称
+                onContainsMouseChanged: {
+                    if (containsMouse && root.narrow) root.showTip(modelData.label, row)
+                    else root.hideTip()
+                }
                 onClicked: {
                     // 主项才改高亮；子项也要发信号，否则「下载进度」这类子项完全点不动
                     // 只对主项记录：子项（下载进度等）不参与"上一项"还原
@@ -210,4 +309,40 @@ Item {
             }
         }
     }
+
+    // MCQMH: 图标轨道态的悬停提示气泡（挂在窗口内容层，位置由 showTip 上报）
+    Item {
+        id: tipLayer
+        parent: root.tipHost
+        visible: root.tipLabel.length > 0
+        z: 3000
+        x: root.tipX
+        y: root.tipY - height / 2
+        width: tipBubble.width
+        height: tipBubble.height
+        opacity: visible ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.durFast; easing.type: Theme.easeStandard } }
+
+        Rectangle {
+            id: tipBubble
+            width: tipText.implicitWidth + 20
+            height: tipText.implicitHeight + 12
+            radius: Theme.rSm
+            color: Theme.bgRaised
+            border.width: 1
+            border.color: Theme.line2
+
+            Text {
+                id: tipText
+                anchors.centerIn: parent
+                text: root.tipLabel
+                color: Theme.fg
+                font.family: Theme.fontFamily
+                font.pixelSize: 12
+            }
+        }
+    }
+
+    // MCQMH: 折叠状态一变就收掉残留提示
+    onNarrowChanged: root.hideTip()
 }

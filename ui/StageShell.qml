@@ -13,6 +13,111 @@ Item {
     id: root
     property Window hostWindow: null
 
+    // ── Windows 系统通知（开始安装 / 安装Minecraft时出错 / 成功）──────────────
+    // MCQMH: 按稿子的三条通知接入系统通知：卡片头部应用名由系统填「Shadow Launcher」，
+    // 加粗行是动作（开始安装 / 出错 / 成功），下面一行是目标实例名或补充说明。
+    // 非 Windows 上 winNotify.available() 为 false，整段静默跳过，不写平台分支。
+    property bool _nWasInstalling: false
+    property string _nLabel: ""
+
+    // 从安装卡片里取本次任务的名字（整合包卡片的 name 是「导入整合包：XXX」，通知里只要名字）
+    function _notifyLabel() {
+        var b = root.b
+        if (!b || !b.installCardsModel) return ""
+        var m = b.installCardsModel
+        if (!m.count || !m.cardDataAt) return ""
+        var want = String(b.installVersionId || "")
+        var fallback = ""
+        for (var i = 0; i < m.count; ++i) {
+            var r = m.cardDataAt(i)
+            if (!r) continue
+            var nm = String(r.name || "").replace(/^导入整合包[：:]\s*/, "")
+            if (!nm.length) continue
+            if (!fallback.length) fallback = nm
+            if (want.length && String(r.iid) === want) return nm
+        }
+        return fallback
+    }
+
+    // MCQMH: 任务栏进度条 —— 安装/下载进行中时把总体进度画到任务栏按钮上（同 PCL）
+    // 进度取安装卡片的总进度（卡片涵盖版本安装、整合包导入、资源下载三类任务）；
+    // 失败时置红，取消/完成后清掉，绝不让任务栏长期挂着一个假的百分比。
+    function _taskbarProgress() {
+        var b = root.b
+        if (!b || !b.installCardsModel) return -1
+        var m = b.installCardsModel
+        if (!m.count || !m.cardDataAt) return -1
+        var sum = 0, n = 0, failed = false
+        for (var i = 0; i < m.count; ++i) {
+            var r = m.cardDataAt(i)
+            if (!r) continue
+            if (r.failed) { failed = true; continue }
+            var p = Number(r.progress || 0)
+            if (!isFinite(p)) p = 0
+            sum += Math.max(0, Math.min(1, p))
+            n++
+        }
+        return { value: (n > 0 ? sum / n : -1), failed: failed }
+    }
+
+    function _updateTaskbar() {
+        if (!winTaskbar) return
+        var st = root._taskbarProgress()
+        if (st === -1) { winTaskbar.clear(); return }
+        if (st.failed) { winTaskbar.setState("error"); return }
+        winTaskbar.setProgress(st.value)
+    }
+
+    Timer {
+        id: taskbarTimer
+        interval: 500
+        repeat: true
+        running: root._nWasInstalling
+        onTriggered: root._updateTaskbar()
+    }
+    Timer {
+        id: taskbarClearTimer
+        interval: 5000
+        repeat: false
+        onTriggered: if (winTaskbar) winTaskbar.clear()
+    }
+
+    Connections {
+        target: root.b
+        function onInstallStateChanged() {
+            var b = root.b
+            if (!b) return
+            var on = !!b.installing
+            // 只在「无→有」的抬升沿发一次，安装过程中的状态刷新不重复弹
+            if (on && !root._nWasInstalling) {
+                root._nLabel = root._notifyLabel()
+                if (root._nLabel.length && winNotify) winNotify.notify(qsTr("开始安装"), root._nLabel, "info")
+            }
+            root._nWasInstalling = on
+        }
+        function onInstallFinished(success) {
+            // MCQMH: 结束态的任务栏进度：成功的直接写满再清，失败的留红 5 秒后清，
+            // 不让任务栏长期挂着一个假的百分比或永久红条
+            if (winTaskbar) {
+                if (success) winTaskbar.setProgress(1.0)
+                else winTaskbar.setState("error")
+                taskbarClearTimer.restart()
+            }
+            if (winNotify) {
+                var label = root._nLabel.length ? root._nLabel : root._notifyLabel()
+                if (success) {
+                    winNotify.notify(qsTr("成功"), qsTr("%1 现在可用").arg(label), "info")
+                } else {
+                    // 稿子原句：安装Minecraft时出错 / 回到 Shadow Launcher 以了解详细信息
+                    winNotify.notify(qsTr("安装Minecraft时出错"),
+                                     qsTr("回到 Shadow Launcher 以了解详细信息"), "error")
+                }
+            }
+            root._nWasInstalling = false
+            root._nLabel = ""
+        }
+    }
+
     // ── 配色方案：后端是唯一真源，Theme.scheme 只是它的镜像 ──
     // 外观页写 b.colorScheme → 这里同步 Theme.scheme → 全局颜色 binding 立即重算。
     readonly property string colorScheme: (root.b && root.b.colorScheme) ? root.b.colorScheme : "dark"
@@ -239,9 +344,10 @@ Item {
             toastHost.show(qsTr("%1（另有 %2 个问题）").arg(errors[0]).arg(errors.length - 1), 5000, "error")
         }
     }
-    // 侧栏只有「完整模式」一种形态。
-    // 曾经按 width < 900 切成图标轨道（Theme.sideWNarrow = 64）：菜单图标与文字锚点对不上，
-    // 而且轨道态下侧栏点击几乎失效 —— 进了「下载进度」页就再也点不回去（影报过）。
+    // 侧栏默认是「完整模式」，可手动折成「图标轨道」（见 sideFolded / SideBar.foldToggled）。
+    // 历史：曾按 width < 900 自动切图标轨道（Theme.sideWNarrow = 64），菜单图标与文字锚点
+    // 对不上、点击几乎失效（进了「下载进度」页就点不回去）。这次的新版是**用户手动切换**，
+    // 并且行高/点击区域整行保留 + 悬停 tooltip 提示功能名，上述两个问题已不再成立。
     // 页面内部的窄屏适配（padding / 字号）另有各自的 narrow，与这里无关，那些保留。
     readonly property bool narrow: false
     readonly property int sideW: Theme.sideW
@@ -295,6 +401,12 @@ Item {
     // 文档、截图、更新节奏跟官网是同一份，也省得打包体积翻倍。
     readonly property string helpDocsUrl: "https://shadowlauncher.cn/docs/"
     readonly property string sponsorUrl: "https://ifdian.net/a/xiaole1173"
+    // MCQMH: 隐藏赞助入口 —— 后端设置是唯一真源，侧栏与关于页都读这一个值
+    readonly property bool sponsorHidden: (root.b && root.b.settings && root.b.settings())
+                                          ? root.b.settings().sponsorHidden : false
+    // MCQMH: 隐藏使用指南入口 —— 同样只读后端这一个值
+    readonly property bool helpHidden: (root.b && root.b.settings && root.b.settings())
+                                      ? root.b.settings().helpHidden : false
     // 资源详情页（从资源库卡片打开）
     property bool resDetailOpen: false
     // 资源详情按"全屏独立页"处理：打开时侧栏收起、页面铺满整窗（与版本页/账户页同一套）
@@ -303,6 +415,8 @@ Item {
     // 如果收起的同一帧就开始，用户会在详情页还半透明时看到身后整片卡片"跳一下"。
     // 所以详情页的收起延后到页面已经完全不透明之后再执行（那一刻重排在纯不透明页后面，看不见）。
     property bool sideNarrowed: false          // 侧栏是否已真正收起（与页面可见性解耦）
+    // MCQMH: 用户手动折叠侧栏（图标轨道 64px，点方框图标切换）
+    property bool sideFolded: false
     // fullOpen：页面是否处于"全屏页"状态（拦住底下页面的交互）
     readonly property bool fullOpen: versionsOpen || accountOpen || resDetailOpen || settingsOpen || prefsOpen
     // sideCollapsed：侧栏是否应该收起。版本页/账户页立刻收；资源详情延后收（见 onResDetailOpenChanged）
@@ -490,6 +604,10 @@ Item {
     }
 
     Component.onCompleted: {
+        // MCQMH: 系统通知的承载窗口（托盘气泡要用它的 HWND 收回调）
+        if (winNotify && root.hostWindow) winNotify.attach(root.hostWindow)
+        // MCQMH: 任务栏进度条同样要一个 HWND
+        if (winTaskbar && root.hostWindow) winTaskbar.attach(root.hostWindow)
         // 配色方案：后端是唯一真源，启动时先同步一次
         Theme.scheme = root.colorScheme
         // 动画速度同理：onAnimSpeedChanged 不会为「初始绑定求值」触发，
@@ -622,8 +740,18 @@ Item {
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        width: root.sideCollapsed ? 0 : root.sideW
-        narrow: root.narrow
+        // MCQMH: 折叠态宽度走图标轨道（Theme.sideWNarrow），不折叠仍是 208
+        width: root.sideCollapsed ? 0 : (root.sideFolded ? Theme.sideWNarrow : root.sideW)
+        // MCQMH: narrow 改由手动折叠驱动（原本恒为 false，图标轨道进不去）
+        narrow: root.sideFolded
+        // MCQMH: 收起侧栏里的赞助项（用户隐藏了赞助入口时）
+        hideSponsor: root.sponsorHidden
+        // MCQMH: 收起侧栏里的使用指南项（用户隐藏了帮助文档入口时）
+        hideHelp: root.helpHidden
+        // MCQMH: 全屏页收侧栏时不加宽度动画，避免页面重排被拖长
+        foldAnimate: !root.sideCollapsed
+        // MCQMH: 方框图标点击回调，切换折叠态
+        onFoldToggled: root.sideFolded = !root.sideFolded
         hostWindow: root.hostWindow
         // 点击侧栏"下载"进下载页；点其它主项离开（侧栏常驻，页面内不需要返回键）
         onNavActivated: (key) => {

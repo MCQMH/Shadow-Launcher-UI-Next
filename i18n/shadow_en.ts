@@ -2096,6 +2096,30 @@
         <translation>%1: %2, skipped</translation>
     </message>
 
+    <message>
+        <source>要安装此 Mod 吗？</source>
+        <translation>Install this mod?</translation>
+    </message>
+    <message>
+        <source>将安装至「%1」</source>
+        <translation>Install to "%1"</translation>
+    </message>
+    <message>
+        <source>没有找到匹配的实例，接下来由你选择保存位置</source>
+        <translation>No matching instance found; you'll pick where to save the file next.</translation>
+    </message>
+    <message>
+        <source>正在安装到 %1</source>
+        <translation>Installing to %1</translation>
+    </message>
+    <message>
+        <source>安装</source>
+        <translation>Install</translation>
+    </message>
+    <message>
+        <source>原版</source>
+        <translation>Vanilla</translation>
+    </message>
 </context>
 <context>
     <name>ResourcePage</name>
@@ -2481,6 +2505,82 @@
         <location filename="../ui/pages/SetAboutPane.qml" line="278"/>
         <source>感谢 爱发电用户_Wa3G 为本启动器赞助了19元！</source>
         <translation>Thanks to 爱发电 user_Wa3G for sponsoring this launcher with 19 yuan!</translation>
+    </message>
+    <message>
+        <source>隐藏赞助入口</source>
+        <translation>Hide sponsor entry</translation>
+    </message>
+    <message>
+        <source>赞助入口已隐藏</source>
+        <translation>Sponsor entry hidden</translation>
+    </message>
+    <message>
+        <source>侧栏的「赞助」项已不显示，随时可以在这里恢复。</source>
+        <translation>The Sponsor item is no longer shown in the sidebar; you can restore it here anytime.</translation>
+    </message>
+    <message>
+        <source>隐藏侧栏的「赞助」项与这里的赞助区块。</source>
+        <translation>Hide the Sponsor item in the sidebar and the sponsor block here.</translation>
+    </message>
+    <message>
+        <source>恢复</source>
+        <translation>Restore</translation>
+    </message>
+    <message>
+        <source>隐藏</source>
+        <translation>Hide</translation>
+    </message>
+    <message>
+        <source>真要隐藏吗？</source>
+        <translation>Really hide it?</translation>
+    </message>
+    <message>
+        <source>已隐藏赞助入口，可在设置里恢复</source>
+        <translation>Sponsor entry hidden; you can restore it in Settings.</translation>
+    </message>
+    <message>
+        <source>已恢复赞助入口</source>
+        <translation>Sponsor entry restored</translation>
+    </message>
+    <message>
+        <source>侧栏入口</source>
+        <translation>Sidebar entries</translation>
+    </message>
+    <message>
+        <source>隐藏使用指南入口</source>
+        <translation>Hide the user guide entry</translation>
+    </message>
+    <message>
+        <source>使用指南入口已隐藏</source>
+        <translation>User guide entry hidden</translation>
+    </message>
+    <message>
+        <source>侧栏的「帮助文档」项已不显示，随时可以在这里恢复。</source>
+        <translation>The "Help" item is hidden from the sidebar; you can restore it here anytime.</translation>
+    </message>
+    <message>
+        <source>隐藏侧栏的「帮助文档」（使用指南）项。</source>
+        <translation>Hide the "Help" (user guide) item from the sidebar.</translation>
+    </message>
+    <message>
+        <source>已恢复使用指南入口</source>
+        <translation>User guide entry restored</translation>
+    </message>
+    <message>
+        <source>已隐藏使用指南入口，可在设置里恢复</source>
+        <translation>User guide entry hidden; you can restore it in settings</translation>
+    </message>
+    <message>
+        <source>使用指南将从侧栏上隐藏。</source>
+        <translation>The user guide will be hidden from the sidebar.</translation>
+    </message>
+    <message>
+        <source>继续</source>
+        <translation>Continue</translation>
+    </message>
+    <message>
+        <source>如果觉得启动器不错，也可以支持一下作者老大，毕竟作者老大为启动器付出很多，很辛苦的 &gt;_&lt;</source>
+        <translation>If the launcher has been useful, you can also support the author - they put a lot into it and worked really hard &gt;_&lt;</translation>
     </message>
 </context>
 <context>
@@ -8418,6 +8518,16 @@
         <source>赞助</source>
         <translation>Sponsor</translation>
     </message>
+    <message>
+        <location filename="../ui/SideBar.qml" line="186"/>
+        <source>收起侧栏</source>
+        <translation>Collapse sidebar</translation>
+    </message>
+    <message>
+        <location filename="../ui/SideBar.qml" line="186"/>
+        <source>展开侧栏</source>
+        <translation>Expand sidebar</translation>
+    </message>
 </context>
 <context>
     <name>StagePage</name>
@@ -8716,6 +8826,31 @@
         <location filename="../ui/StageShell.qml" line="1177"/>
         <source>这里不接受这种文件</source>
         <translation>This file type is not accepted here</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>开始安装</source>
+        <translation>Starting installation</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>成功</source>
+        <translation>Success</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>%1 现在可用</source>
+        <translation>%1 is now available</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>安装Minecraft时出错</source>
+        <translation>Something went wrong installing Minecraft</translation>
+    </message>
+    <message>
+        <location filename="../ui/StageShell.qml"/>
+        <source>回到 Shadow Launcher 以了解详细信息</source>
+        <translation>Return to Shadow Launcher for details</translation>
     </message>
 </context>
 <context>
