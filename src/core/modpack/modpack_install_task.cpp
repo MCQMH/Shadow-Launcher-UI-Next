@@ -1505,9 +1505,6 @@ void ModpackInstallTask::rollback()
     const QString gameDir = m_gameDir;
     const QString versionDir = m_versionDir;
     const bool versionDirCreated = m_versionDirCreated;
-    // 删除是异步的：用户取消后可能立刻重装同一个整合包，新任务会往下游写同名文件。
-    // 记下取消时刻，后台只删这之前落盘的文件，取消之后才被写出来的（属于新任务）跳过。
-    const QDateTime cancelMark = QDateTime::currentDateTime();
 
     // 版本目录：存档守卫与改名在 UI 线程完成（改名是元数据操作，很快），
     // 先释放原路径，避免取消后立刻重装同版本时新旧文件并发写同一目录；
@@ -1532,20 +1529,14 @@ void ModpackInstallTask::rollback()
 
     QThreadPool::globalInstance()->start([guard, createdFiles, resourceDir, gameDir,
                                           versionDir, versionKeptForSaves, versionDeletePath,
-                                          backupDeletePath, backupDir, cancelMark]() {
+                                          backupDeletePath, backupDir]() {
         if (!guard) return;
         // 2. 删除本任务创建的文件（含已下载模组/解压资源/临时 Jar）
         int removedFiles = 0;
-        int skippedFiles = 0;
         for (const QString& f : createdFiles) {
-            // 取消之后才落盘的文件属于紧接着的新任务，不能删
-            if (QFileInfo(f).lastModified() > cancelMark) { ++skippedFiles; continue; }
             if (QFile::remove(f)) ++removedFiles;
         }
         emit guard->logLine(tr("→ 已删除任务创建文件 %1 个（模组/解压资源/临时 Jar）").arg(removedFiles));
-        if (skippedFiles > 0) {
-            emit guard->logLine(tr("→ 跳过 %1 个取消后新写入的文件（属于新任务）").arg(skippedFiles));
-        }
         if (!guard) return;
 
         // 3. 清理创建文件产生的空目录（从叶子向上，rmdir 只删空目录，安全）
