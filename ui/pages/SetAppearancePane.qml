@@ -404,8 +404,7 @@ Item {
                     desc: qsTr("若开启，侧栏收成图标轨道，只保留图标。也可以直接点侧栏顶部的图标切换。")
                     SSwitch {
                         checked: pane.s ? pane.s.sideFolded : false
-                        // MCQMH: 走显式 setter，属性赋值在部分 Qt 版本上会被 QML 静默吞掉
-                        onToggled: (c) => { if (pane.s) pane.s.setSideFolded(c) }
+                        onToggled: (c) => { if (pane.s) pane.s.sideFolded = c }
                     }
                 }
             }
