@@ -5,6 +5,7 @@
 #include "win_taskbar.h"
 
 #include <QWindow>
+#include <QWidget>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -42,9 +43,14 @@ WinTaskbarBackend::~WinTaskbarBackend()
 void WinTaskbarBackend::attach(QObject* window)
 {
 #ifdef Q_OS_WIN
-    auto* w = qobject_cast<QWindow*>(window);
-    if (!w) return;
-    const WId id = w->winId();
+    // MCQMH: 也能挂 QWidget。启动期的任务栏占位窗是 QWidget（QWindow 要自己管渲染，
+    // 这里只需要一个进任务栏的 HWND），QML 那边传进来的仍然是 QWindow。
+    WId id = 0;
+    if (auto* w = qobject_cast<QWindow*>(window)) {
+        id = w->winId();
+    } else if (auto* widget = qobject_cast<QWidget*>(window)) {
+        id = widget->winId();
+    }
     if (!id) return;
     m_hwnd = static_cast<quintptr>(id);
 

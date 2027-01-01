@@ -35,6 +35,8 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool sponsorHidden READ sponsorHidden WRITE setSponsorHidden NOTIFY generalSettingsChanged)
     // MCQMH: 隐藏侧栏「使用指南」（帮助文档）入口
     Q_PROPERTY(bool helpHidden READ helpHidden WRITE setHelpHidden NOTIFY generalSettingsChanged)
+    // MCQMH: 准备就绪时才显示（个性化最底部的启动期开关）
+    Q_PROPERTY(bool showWhenReady READ showWhenReady WRITE setShowWhenReady NOTIFY generalSettingsChanged)
     Q_PROPERTY(QString customBgPath READ customBgPath WRITE setCustomBgPath NOTIFY customBgChanged)
     Q_PROPERTY(qreal cropX READ cropX WRITE setCropX NOTIFY customBgChanged)
     Q_PROPERTY(qreal cropY READ cropY WRITE setCropY NOTIFY customBgChanged)
@@ -199,6 +201,14 @@ public:
     Q_INVOKABLE void setSponsorHidden(bool v) {
         if (m_sponsorHidden == v) return;
         m_sponsorHidden = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
+    // MCQMH: 准备就绪时才显示（启动期设置：只影响下一次启动，运行期改不改都不动当前窗口）
+    bool showWhenReady() const { return m_showWhenReady; }
+    Q_INVOKABLE void setShowWhenReady(bool v) {
+        if (m_showWhenReady == v) return;
+        m_showWhenReady = v;
         saveSettings();
         emit generalSettingsChanged();
     }
@@ -423,6 +433,8 @@ private:
     bool m_sponsorHidden = false;
     // MCQMH: 隐藏侧栏「使用指南」入口
     bool m_helpHidden = false;
+    // MCQMH: 准备就绪时才显示（启动时不弹 Logo 封面窗）
+    bool m_showWhenReady = false;
 
     int m_languageIndex = 0;
     int m_launchLanguageIndex = 0;
