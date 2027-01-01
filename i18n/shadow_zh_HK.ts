@@ -4948,19 +4948,9 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/backend/launch_backend.cpp" line="717"/>
-        <source>未找到可用运行时，已自动安装 Java %1</source>
-        <translation>找不到可用的執行環境，已自動安裝 Java %1</translation>
-    </message>
-    <message>
-        <location filename="../src/backend/launch_backend.cpp" line="1455"/>
-        <source>使用指定的 Java</source>
-        <translation>使用指定的 Java</translation>
-    </message>
-    <message>
-        <location filename="../src/backend/launch_backend.cpp" line="1470"/>
-        <source>使用全局设置</source>
-        <translation>使用全域設定</translation>
+        <location filename="../src/backend/launch_backend.cpp" line="962"/>
+        <source>本次启动使用的 Java</source>
+        <translation>本次啟動使用的 Java</translation>
     </message>
 </context>
 <context>

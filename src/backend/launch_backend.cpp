@@ -718,7 +718,7 @@ void LaunchBackend::startJavaAutoInstall(int requiredMajor)
             finishRepair(QStringLiteral("java"), true, tr("已就绪"));
             // 更新 Java 路径并继续状态机（从 Step 1 的下一个 step 开始）
             m_pendingJavaPath = javaExe;
-            m_javaReason = tr("未找到可用运行时，已自动安装 Java %1").arg(requiredMajor);
+            m_javaResolved = true;
             emit launchStepsChanged();
             if (m_checkTimer) {
                 m_checkStep++;   // Step 1 已通过（Java 就绪）
@@ -801,7 +801,7 @@ void LaunchBackend::finishRepair(const QString& key, bool ok, const QString& det
 
 void LaunchBackend::buildLaunchPipeline()
 {
-    m_javaReason.clear();
+    m_javaResolved = false;
     clearRepairs();   // 每次启动重新收集，绝不把上一轮的补全任务带进来
     if (!m_pipeline) {
         m_pipeline = new StepPipeline(this);
@@ -958,8 +958,8 @@ QVariantList LaunchBackend::launchStepRows() const
         row.insert(QStringLiteral("key"), node->key());
         row.insert(QStringLiteral("name"), node->name());
         row.insert(QStringLiteral("detail"), node->detail());
-        if (node->key() == QStringLiteral("java") && !m_javaReason.isEmpty() && !m_pendingJavaPath.isEmpty()) {
-            row.insert(QStringLiteral("javaReason"), m_javaReason);
+        if (node->key() == QStringLiteral("java") && m_javaResolved && !m_pendingJavaPath.isEmpty()) {
+            row.insert(QStringLiteral("javaReason"), tr("本次启动使用的 Java"));
             row.insert(QStringLiteral("detail"), m_pendingJavaPath);
         }
         row.insert(QStringLiteral("status"), node->statusInt());
@@ -1450,7 +1450,7 @@ void LaunchBackend::runNextCheck()
                 if (m_cancelled || epoch != m_javaCheckEpoch) return;
                 m_javaProbeCancelled.reset();
                 m_pendingJavaPath = path;
-                m_javaReason = reason;
+                qCInfo(logLaunch) << QStringLiteral("[启动] Java 选择: %1").arg(reason);
                 qCInfo(logLaunch) << QStringLiteral("[启动] Java 列表刷新完成，继续检查");
                 if (m_checkTimer) m_checkTimer->start();   // 重新进入 Step 1
             });
@@ -1459,7 +1459,6 @@ void LaunchBackend::runNextCheck()
 
         // 0) 若调用方已提供明确路径（手动选择）且存在 → 直接用
         if (QFileInfo(m_pendingJavaPath).isFile()) {
-            if (m_javaReason.isEmpty()) m_javaReason = tr("使用指定的 Java");
             qCInfo(logLaunch) << QStringLiteral("[启动] 使用指定的 Java: %1").arg(m_pendingJavaPath);
         } else {
             // 1) 解析需求版本（版本 JSON + inheritsFrom 链 / MC 版本推断）
@@ -1474,7 +1473,6 @@ void LaunchBackend::runNextCheck()
                 const QString matched = m_javaMatcher(requiredMajor);
                 if (!matched.isEmpty()) {
                     m_pendingJavaPath = matched;
-                    if (m_javaReason.isEmpty()) m_javaReason = tr("使用全局设置");
                     qCInfo(logLaunch) << QStringLiteral("[启动] 已匹配 Java: %1").arg(matched);
                 }
             }
@@ -1496,6 +1494,7 @@ void LaunchBackend::runNextCheck()
                 return;
             }
         }
+        m_javaResolved = true;
         emit launchStepsChanged();
         QString arch = checkJavaArchitecture(m_pendingJavaPath);
         if (arch == QStringLiteral("32")) {

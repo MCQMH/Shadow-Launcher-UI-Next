@@ -4948,19 +4948,9 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/backend/launch_backend.cpp" line="717"/>
-        <source>未找到可用运行时，已自动安装 Java %1</source>
-        <translation>No usable runtime found. Installed Java %1</translation>
-    </message>
-    <message>
-        <location filename="../src/backend/launch_backend.cpp" line="1455"/>
-        <source>使用指定的 Java</source>
-        <translation>Using the selected Java</translation>
-    </message>
-    <message>
-        <location filename="../src/backend/launch_backend.cpp" line="1470"/>
-        <source>使用全局设置</source>
-        <translation>Using global settings</translation>
+        <location filename="../src/backend/launch_backend.cpp" line="962"/>
+        <source>本次启动使用的 Java</source>
+        <translation>Java used for this launch</translation>
     </message>
 </context>
 <context>
