@@ -154,6 +154,7 @@ set(HEADERS
     src/core/modpack/modpack_parser.h
     src/core/modpack/modpack_downloader.h
     src/core/modpack/mod_download_engine.h
+    src/core/modpack/cf_download_request.h
     src/core/modpack/modpack_install_task.h
     src/core/modpack/modpack_exporter.h
     src/core/update_manager.h

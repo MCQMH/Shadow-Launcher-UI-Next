@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "core/mod_updates.h"
+#include "core/modpack/cf_download_request.h"
 #include "core/modpack/modpack_common.h"
 #include "core/modpack/zip_archive.h"
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -24,6 +26,36 @@ int main(int argc, char** argv)
     QCoreApplication app(argc, argv);
     QTemporaryDir root;
     if (!root.isValid() || !QDir(root.path()).mkdir("mods")) return 2;
+    if (app.arguments().size() >= 4 && app.arguments().at(1) == "--live-cf-redirect") {
+        const auto args = app.arguments();
+        if (args.size() % 2 != 0) return 2;
+        QList<DownloadFile> files;
+        for (qsizetype i = 2; i < args.size(); i += 2) {
+            QFile reference(args[i + 1]);
+            QCryptographicHash hash(QCryptographicHash::Sha1);
+            if (!reference.open(QIODevice::ReadOnly) || !hash.addData(&reference)) return 2;
+            const QString path = root.filePath(QString::number(i) + "-" + QFileInfo(reference).fileName());
+            files.append({path, {args[i]}, reference.size(), hash.result().toHex()});
+        }
+        const auto cancel = std::make_shared<std::atomic_bool>(false);
+        QElapsedTimer elapsed;
+        elapsed.start();
+        // 公共 CDN 端点可用测试占位 Key 验证认证请求的跳转，无需读取本机凭据。
+        downloader("regression-test-placeholder")(files, cancel, {});
+        for (const auto& file : files) {
+            QFile installed(file.path);
+            QCryptographicHash hash(QCryptographicHash::Sha1);
+            if (!installed.open(QIODevice::ReadOnly) || installed.size() != file.size
+                || !hash.addData(&installed) || hash.result().toHex() != file.sha1) {
+                std::fprintf(stderr, "live CF redirect failed: %s\n", qPrintable(QFileInfo(file.path).fileName()));
+                return 3;
+            }
+            std::printf("live CF redirect and SHA-1 passed: %s\n", qPrintable(QFileInfo(file.path).fileName()));
+        }
+        std::printf("live CF redirects: %lld/%lld verified, %lld ms\n", static_cast<long long>(files.size()),
+                    static_cast<long long>(files.size()), static_cast<long long>(elapsed.elapsed()));
+        return 0;
+    }
     if (app.arguments().size() == 3 && app.arguments().at(1) == "--live-cf") {
         const QString source = app.arguments().at(2);
         Context ctx{root.filePath("mods"), "1.20.1", "forge", 1};
@@ -61,6 +93,29 @@ int main(int argc, char** argv)
         ++checks;
         if (!ok) { std::fprintf(stderr, "FAIL %s\n", label); ++failures; }
     };
+    {
+        using namespace ShadowDownloader;
+        const QString key = "test-key";
+        QNetworkRequest request(QUrl("https://edge.forgecdn.net/files/123/456/example.jar"));
+        request.setRawHeader("Range", "bytes=1-9");
+        configureCfAuthentication(request, key);
+        expect(request.rawHeader("x-api-key") == key.toUtf8()
+               && request.attribute(QNetworkRequest::RedirectPolicyAttribute).toInt() == QNetworkRequest::ManualRedirectPolicy,
+               "authenticated edge request uses manual redirects");
+        const auto crossOrigin = redirectedCfRequest(request, QUrl("https://mediafilez.forgecdn.net/files/123/456/example.jar"), key, 0);
+        expect(crossOrigin && crossOrigin->url().host() == "mediafilez.forgecdn.net"
+               && !crossOrigin->hasRawHeader("x-api-key") && crossOrigin->rawHeader("Range") == "bytes=1-9"
+               && crossOrigin->attribute(QNetworkRequest::RedirectPolicyAttribute).toInt() == QNetworkRequest::NoLessSafeRedirectPolicy,
+               "cross-origin CDN redirect strips credentials and preserves range");
+        const auto sameOrigin = redirectedCfRequest(request, QUrl("/files/123/457/example.jar"), key, 1);
+        expect(sameOrigin && sameOrigin->rawHeader("x-api-key") == key.toUtf8(), "same-origin redirect retains credentials");
+        expect(!redirectedCfRequest(request, QUrl("http://edge.forgecdn.net/example.jar"), key, 0)
+               && !redirectedCfRequest(request, QUrl("https://user@edge.forgecdn.net/example.jar"), key, 0)
+               && !redirectedCfRequest(request, QUrl("/another.jar"), key, 10), "reject downgrade, user info and redirect loop");
+        QNetworkRequest mirror(QUrl("https://mod.mcimirror.top/files/123/456/example.jar"));
+        configureCfAuthentication(mirror, key);
+        expect(!mirror.hasRawHeader("x-api-key"), "mirror never receives CF authentication header");
+    }
     auto write = [&](QString file, QByteArray bytes) {
         QFile f(dir.filePath(file));
         expect(f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size(), "write fixture");

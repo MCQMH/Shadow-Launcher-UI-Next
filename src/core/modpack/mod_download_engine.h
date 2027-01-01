@@ -159,6 +159,7 @@ private:
 
     void pump();                                   // 调度：填满并发槽
     void launchRequest(std::shared_ptr<Item> it);  // 用当前源发起请求
+    void startItemReply(std::shared_ptr<Item> it, const QNetworkRequest& request, int redirects = 0);
     static QString hostOfUrl(const QString& url);
 
     // ── Range 支持探测（2026-11-18）──
@@ -169,6 +170,7 @@ private:
     // 这张表是 per-host 的，一个整合包里同源文件成百上千，探测一次就够。
     //   m_rangeSupport[host]: 1=支持 206，0=不支持，不存在=未知
     void probeRangeSupport(const QString& url);
+    void startRangeProbe(const QString& host, const QNetworkRequest& request, int redirects = 0);
     QString pickSource(std::shared_ptr<Item> it, bool* exhausted);
     void onReplyProgress(std::shared_ptr<Item> it, qint64 recv, qint64 total);
     void onReadyRead(std::shared_ptr<Item> it);
@@ -191,6 +193,7 @@ private:
     bool tryUpgradeToSegments(std::shared_ptr<Item> it);
     void pumpSegments();
     void launchSegment(std::shared_ptr<Item> it, int si);
+    void startSegmentReply(std::shared_ptr<Item> it, int si, const QNetworkRequest& request, int redirects = 0);
     void onSegReadyRead(std::shared_ptr<Item> it, int si);
     void onSegFinished(std::shared_ptr<Item> it, int si);
     void clearSegments(std::shared_ptr<Item> it, bool removeParts);
