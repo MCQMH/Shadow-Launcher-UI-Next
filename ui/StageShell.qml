@@ -43,23 +43,45 @@ Item {
     // 进度取安装卡片的总进度（卡片涵盖版本安装、整合包导入、资源下载三类任务）；
     // 失败时置红，取消/完成后清掉，绝不让任务栏长期挂着一个假的百分比。
     function _taskbarProgress() {
-        var b = root.b
-        if (!b || !b.installCardsModel) return -1
-        var m = b.installCardsModel
-        if (!m.count || !m.cardDataAt) return -1
         var sum = 0, n = 0, failed = false
-        for (var i = 0; i < m.count; ++i) {
-            var r = m.cardDataAt(i)
-            if (!r) continue
-            if (r.failed) { failed = true; continue }
-            var p = Number(r.progress || 0)
-            if (!isFinite(p)) p = 0
-            sum += Math.max(0, Math.min(1, p))
+        // ① 安装卡片：版本安装 / 整合包导入 / 资源安装
+        var b = root.b
+        if (b && b.installCardsModel) {
+            var m = b.installCardsModel
+            if (m.count && m.cardDataAt) {
+                for (var i = 0; i < m.count; ++i) {
+                    var r = m.cardDataAt(i)
+                    if (!r) continue
+                    if (r.failed) { failed = true; continue }
+                    var p = Number(r.progress || 0)
+                    if (!isFinite(p)) p = 0
+                    sum += Math.max(0, Math.min(1, p))
+                    n++
+                }
+            }
+        }
+        // ② 文件下载（模组/资源）：后端只发信号没有 model，进度在 fileDl 表里，
+        //    不并进来就会出现「下载页在跑、任务栏空着」——用户要的是下载总进度。
+        for (var k = 0; k < root.fileDl.length; ++k) {
+            var d = root.fileDl[k]
+            if (d.state !== "run") continue
+            var dp = 0
+            if (d.received < 0) dp = 1                    // 已完成（received 被置 -1）
+            else if (d.total > 0) dp = d.received / d.total
+            sum += Math.max(0, Math.min(1, dp))
             n++
         }
-        return { value: (n > 0 ? sum / n : -1), failed: failed }
+        if (n === 0) return failed ? { value: -1, failed: true } : -1
+        return { value: sum / n, failed: failed }
     }
 
+    // MCQMH: 有活儿在跑吗（安装或文件下载）—— 任务栏进度只在这期间刷新
+    readonly property bool _taskbarBusy: {
+        if (root._nWasInstalling) return true
+        for (var i = 0; i < root.fileDl.length; ++i)
+            if (root.fileDl[i].state === "run") return true
+        return false
+    }
     function _updateTaskbar() {
         if (!winTaskbar) return
         var st = root._taskbarProgress()
@@ -68,11 +90,18 @@ Item {
         winTaskbar.setProgress(st.value)
     }
 
+    // MCQMH: 起手/收尾各刷一次，不必等 500ms 轮询；全部结束立刻收条，不留残余百分比
+    onTaskbarBusyChanged: {
+        if (!winTaskbar) return
+        if (root._taskbarBusy) root._updateTaskbar()
+        else winTaskbar.clear()
+    }
+
     Timer {
         id: taskbarTimer
         interval: 500
         repeat: true
-        running: root._nWasInstalling
+        running: root._taskbarBusy
         onTriggered: root._updateTaskbar()
     }
     Timer {
@@ -415,8 +444,15 @@ Item {
     // 如果收起的同一帧就开始，用户会在详情页还半透明时看到身后整片卡片"跳一下"。
     // 所以详情页的收起延后到页面已经完全不透明之后再执行（那一刻重排在纯不透明页后面，看不见）。
     property bool sideNarrowed: false          // 侧栏是否已真正收起（与页面可见性解耦）
-    // MCQMH: 用户手动折叠侧栏（图标轨道 64px，点方框图标切换）
+    // MCQMH: 侧栏收缩（图标轨道 64px）—— 个性化的开关与点侧栏品牌图标共用一个值，
+    // 后端 general/sideFolded 是唯一真源，这里只是它的运行期镜像，保证启动即生效。
     property bool sideFolded: false
+    function _setSideFolded(v) {
+        v = !!v
+        if (root.sideFolded !== v) root.sideFolded = v
+        var s = root.b ? root.b.settings() : null
+        if (s && s.sideFolded !== v) s.sideFolded = v
+    }
     // fullOpen：页面是否处于"全屏页"状态（拦住底下页面的交互）
     readonly property bool fullOpen: versionsOpen || accountOpen || resDetailOpen || settingsOpen || prefsOpen
     // sideCollapsed：侧栏是否应该收起。版本页/账户页立刻收；资源详情延后收（见 onResDetailOpenChanged）
@@ -493,6 +529,13 @@ Item {
         // 以及模组安装、版本后端的提示全部石沉大海 —— 用户点「检查更新」只看到
         // 按钮闪一下「检查中」，看不出结果。这里统一接到 ToastHost。
         function onColorSchemeChanged() { Theme.scheme = (root.b && root.b.colorScheme) ? root.b.colorScheme : "dark" }
+
+        // MCQMH: 个性化里切「收缩侧栏」→ 立刻作用到界面（同一个值也给点图标那条路写）
+        function onGeneralSettingsChanged() {
+            var s = root.b ? root.b.settings() : null
+            if (!s) return
+            if (root.sideFolded !== !!s.sideFolded) root.sideFolded = !!s.sideFolded
+        }
 
         function onToastMessage(message) {
             if (!message || message.length === 0) return
@@ -610,6 +653,9 @@ Item {
         if (winTaskbar && root.hostWindow) winTaskbar.attach(root.hostWindow)
         // 配色方案：后端是唯一真源，启动时先同步一次
         Theme.scheme = root.colorScheme
+        // MCQMH: 侧栏收缩同理：上次收着，这次启动就直接是图标轨道
+        var st0 = root.b ? root.b.settings() : null
+        if (st0) root.sideFolded = !!st0.sideFolded
         // 动画速度同理：onAnimSpeedChanged 不会为「初始绑定求值」触发，
         // 不在这里赋一次，用户上次设的 2.0x 要等到下次改设置才生效。
         Theme.animSpeed = root.animSpeed
@@ -751,7 +797,7 @@ Item {
         // MCQMH: 全屏页收侧栏时不加宽度动画，避免页面重排被拖长
         foldAnimate: !root.sideCollapsed
         // MCQMH: 方框图标点击回调，切换折叠态
-        onFoldToggled: root.sideFolded = !root.sideFolded
+        onFoldToggled: root._setSideFolded(!root.sideFolded)
         hostWindow: root.hostWindow
         // 点击侧栏"下载"进下载页；点其它主项离开（侧栏常驻，页面内不需要返回键）
         onNavActivated: (key) => {

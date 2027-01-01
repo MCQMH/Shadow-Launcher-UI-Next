@@ -37,6 +37,8 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool helpHidden READ helpHidden WRITE setHelpHidden NOTIFY generalSettingsChanged)
     // MCQMH: 准备就绪时才显示（个性化最底部的启动期开关）
     Q_PROPERTY(bool showWhenReady READ showWhenReady WRITE setShowWhenReady NOTIFY generalSettingsChanged)
+    // MCQMH: 侧栏收缩（图标轨道）；点侧栏品牌图标也能切换，两处共用一个值
+    Q_PROPERTY(bool sideFolded READ sideFolded WRITE setSideFolded NOTIFY generalSettingsChanged)
     Q_PROPERTY(QString customBgPath READ customBgPath WRITE setCustomBgPath NOTIFY customBgChanged)
     Q_PROPERTY(qreal cropX READ cropX WRITE setCropX NOTIFY customBgChanged)
     Q_PROPERTY(qreal cropY READ cropY WRITE setCropY NOTIFY customBgChanged)
@@ -209,6 +211,14 @@ public:
     Q_INVOKABLE void setShowWhenReady(bool v) {
         if (m_showWhenReady == v) return;
         m_showWhenReady = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
+    // MCQMH: 侧栏收缩（个性化的开关 ↔ 点侧栏品牌图标，双向同步同一个值）
+    bool sideFolded() const { return m_sideFolded; }
+    Q_INVOKABLE void setSideFolded(bool v) {
+        if (m_sideFolded == v) return;
+        m_sideFolded = v;
         saveSettings();
         emit generalSettingsChanged();
     }
@@ -435,6 +445,8 @@ private:
     bool m_helpHidden = false;
     // MCQMH: 准备就绪时才显示（启动时不弹 Logo 封面窗）
     bool m_showWhenReady = false;
+    // MCQMH: 侧栏是否收成图标轨道
+    bool m_sideFolded = false;
 
     int m_languageIndex = 0;
     int m_launchLanguageIndex = 0;
