@@ -88,6 +88,7 @@ QString ModpackDownloader::classifyCategory(const QString& fileName, const QJson
     QStringList names;
     for (const QJsonValue& v : modules) {
         if (v.isString()) names.append(v.toString());
+        else if (v.isObject()) names.append(v.toObject().value(QStringLiteral("name")).toString());
     }
     const QString lowerFile = fileName.toLower();
     if (names.contains(QStringLiteral("META-INF"))
@@ -165,6 +166,56 @@ ModpackDownloader::ModpackDownloader(QObject* parent)
 
 void ModpackDownloader::start(bool includeOptional, bool resumeFailedOnly)
 {
+    QSet<int> optionalIndexes;
+    if (includeOptional && m_files) {
+        for (const auto& file : *m_files)
+            if (!file.required) optionalIndexes.insert(file.index);
+    }
+    start(optionalIndexes, resumeFailedOnly);
+}
+
+void ModpackDownloader::prepareSelectionMetadata()
+{
+    if (!m_files || m_running) {
+        emit selectionMetadataReady();
+        return;
+    }
+    ++m_generation;
+    m_selectionPreview = true;
+    m_running = true;
+    m_cancelled = false;
+    m_internalFailed = false;
+    m_batchRetryStartIndex = -1;
+    m_batchRetryCount = 0;
+    m_cfIndexes.clear();
+    for (int i = 0; i < m_files->size(); ++i) {
+        if (m_files->at(i).source == QLatin1String("curseforge")) m_cfIndexes.append(i);
+    }
+    resolveBatch(0);
+}
+
+void ModpackDownloader::finishSelectionMetadata()
+{
+    m_selectionPreview = false;
+    m_running = false;
+    emit selectionMetadataReady();
+}
+
+void ModpackDownloader::cancelSelectionMetadata()
+{
+    if (!m_selectionPreview) return;
+    ++m_generation;
+    m_selectionPreview = false;
+    m_running = false;
+    m_cancelled = true;
+    const auto inflight = m_inflight;
+    m_inflight.clear();
+    for (const auto& reply : inflight)
+        if (reply) m_http->abortDownload(reply);
+}
+
+void ModpackDownloader::start(const QSet<int>& selectedOptionalIndexes, bool resumeFailedOnly)
+{
     if (!m_files) return;
     ++m_generation;   // 作废上一轮遗留的延迟回调（批次重试定时器等）
 
@@ -195,7 +246,7 @@ void ModpackDownloader::start(bool includeOptional, bool resumeFailedOnly)
     m_running = true;
     m_cancelled = false;
     m_internalFailed = false;
-    m_includeOptional = includeOptional;
+    m_selectionPreview = false;
     m_total = m_files->size();
     m_failed = 0;
     m_skippedCount = 0;
@@ -208,6 +259,7 @@ void ModpackDownloader::start(bool includeOptional, bool resumeFailedOnly)
     m_officialOnlyFileIds.clear();
     m_batchRetryStartIndex = -1;
     m_batchRetryCount = 0;
+    m_cfIndexes.clear();
     m_lastWatchdogBytes = -1;
     m_lastWatchdogMs = 0;
     if (m_stallTimer) m_stallTimer->stop();
@@ -226,6 +278,7 @@ void ModpackDownloader::start(bool includeOptional, bool resumeFailedOnly)
             && (rf.status == QLatin1String("done") || rf.status == QLatin1String("skipped"))) {
             m_items[i].finished = true;
             m_items[i].urls.clear();
+            ++m_skippedCount;   // 已完成/明确跳过的条目均计入本轮完成数量
             continue;
         }
         m_items[i].fileName = rf.fileName;
@@ -248,10 +301,10 @@ void ModpackDownloader::start(bool includeOptional, bool resumeFailedOnly)
     }
 
     // 第一阶段：CF 文件批量解析下载地址（Modrinth 直接可用）
-    QList<int> cfIndexes;
     for (int i = 0; i < m_total; ++i) {
         const ModpackRemoteFile& rf = m_files->at(i);
-        if (!rf.required && !m_includeOptional) {
+        if (m_items[i].finished) continue;
+        if (!rf.required && !selectedOptionalIndexes.contains(rf.index)) {
             m_items[i].finished = true;
             m_items[i].error = QStringLiteral("可选文件已跳过");
             ++m_skippedCount;
@@ -262,7 +315,7 @@ void ModpackDownloader::start(bool includeOptional, bool resumeFailedOnly)
             continue;
         }
         if (rf.source == QLatin1String("curseforge")) {
-            cfIndexes.append(i);
+            m_cfIndexes.append(i);
         } else {
             if (m_items[i].urls.isEmpty()) {
                 // Modrinth 条目没有可用下载地址（主流启动器 同样会下载失败）
@@ -277,7 +330,7 @@ void ModpackDownloader::start(bool includeOptional, bool resumeFailedOnly)
         }
     }
 
-    if (!cfIndexes.isEmpty()) {
+    if (!m_cfIndexes.isEmpty()) {
         // 确有此包含 CurseForge 文件，才需要 CF API Key；未配置时提示一次（便于排查 401）
         if (m_apiKey.isEmpty()) {
             qCInfo(logMod) << "[女娲] 检测到 CurseForge 文件但未配置 CF API Key，"
@@ -285,7 +338,7 @@ void ModpackDownloader::start(bool includeOptional, bool resumeFailedOnly)
                            << "(环境变量 SHADOW_CF_API_KEY 或 config/cf_api_key.json)";
         }
         emit statusChanged(tr("正在解析 CurseForge 下载地址…"));
-        emit logLine(tr("解析 %1 个 CurseForge 文件下载地址").arg(cfIndexes.size()));
+        emit logLine(tr("解析 %1 个 CurseForge 文件下载地址").arg(m_cfIndexes.size()));
         resolveBatch(0);
     } else {
         emit statusChanged(tr("开始下载模组…"));
@@ -299,13 +352,10 @@ void ModpackDownloader::resolveBatch(int startIndex)
 {
     if (stopped()) return;
 
-    QList<int> cfIndexes;
-    for (int i = startIndex; i < m_total && cfIndexes.size() < kCfBatchSize; ++i) {
-        if (m_files->at(i).source == QLatin1String("curseforge"))
-            cfIndexes.append(i);
-    }
+    const QList<int> cfIndexes = m_cfIndexes.mid(startIndex, kCfBatchSize);
     if (cfIndexes.isEmpty()) {
-        startEngineDownloads();
+        if (m_selectionPreview) finishSelectionMetadata();
+        else startEngineDownloads();
         return;
     }
 
@@ -367,11 +417,8 @@ void ModpackDownloader::onResolveBatchDone(int startIndex, int status, const QBy
     // 旧逻辑直接判"文件已被删除"→ 每次导入稳定误报 N 个失败（主流启动器 却全部正常）。
     // 修复：镜像缺失 → 官方 API 补查（带 x-api-key）→ 仍缺失才算真删除。
     QList<int> missingIdx;
-    int processed = 0;
-    for (int i = startIndex; i < m_total && processed < kCfBatchSize; ++i) {
-        ModpackRemoteFile& rf = m_files->operator[](i);
-        if (rf.source != QLatin1String("curseforge")) continue;
-        ++processed;
+    for (int i : m_cfIndexes.mid(startIndex, kCfBatchSize)) {
+        const ModpackRemoteFile& rf = m_files->at(i);
         if (byId.value(rf.fileId).isEmpty()) missingIdx.append(i);
     }
     if (!missingIdx.isEmpty() && !m_apiKey.isEmpty()) {
@@ -440,14 +487,12 @@ void ModpackDownloader::processResolvedBatch(int startIndex, const QMap<int, QJs
     // ⚠ 只处理本批次请求过的 CF 条目（与 resolveBatch 收集逻辑一致：
     // 自 startIndex 起前 kCfBatchSize 个 CF 条目）。
     m_officialOnlyFileIds.unite(officialOnly);
-    int processed = 0;
-    for (int i = startIndex; i < m_total && processed < kCfBatchSize; ++i) {
+    for (int i : m_cfIndexes.mid(startIndex, kCfBatchSize)) {
         ModpackRemoteFile& rf = m_files->operator[](i);
-        if (rf.source != QLatin1String("curseforge")) continue;
-        ++processed;
 
         const QJsonObject o = byId.value(rf.fileId);
         if (o.isEmpty()) {
+            if (m_selectionPreview) continue;   // 只读预览失败保留 ID，正式下载阶段再解析
             // 镜像 + 官方补查都缺失 → 文件才真是被原作者删除（主流启动器 会弹窗提示缺失，后端改为记录 + 跳过）
             m_items[i].finished = true;
             m_items[i].error = QStringLiteral("文件已被删除（fileId=%1）").arg(rf.fileId);
@@ -479,6 +524,7 @@ void ModpackDownloader::processResolvedBatch(int startIndex, const QMap<int, QJs
         }
         const QString category = classifyCategory(rf.fileName, o.value(QStringLiteral("modules")).toArray());
         rf.category = category;
+        if (m_selectionPreview) continue;
 
         // 落盘路径：{分类目录}/{文件名}（主流启动器 同策略）
         const QString rel = category + QLatin1Char('/') + rf.fileName;
@@ -520,16 +566,11 @@ void ModpackDownloader::processResolvedBatch(int startIndex, const QMap<int, QJs
     }
 
     // 是否还有下一批
-    int next = startIndex + kCfBatchSize;
-    bool hasMore = false;
-    for (int i = next; i < m_total; ++i) {
-        if (m_files->at(i).source == QLatin1String("curseforge")) {
-            hasMore = true;
-            break;
-        }
-    }
-    if (hasMore) {
+    const int next = startIndex + kCfBatchSize;
+    if (next < m_cfIndexes.size()) {
         resolveBatch(next);
+    } else if (m_selectionPreview) {
+        finishSelectionMetadata();
     } else {
         // 所有批次解析完成：若有缺失直链的条目，先补解析 download-url，再进入引擎下载
         if (!m_downloadUrlPending.isEmpty()) {
@@ -725,6 +766,12 @@ void ModpackDownloader::onResolveBatchFailed(int startIndex, const QString& err,
             if (gen != m_generation || stopped() || !m_running) return;
             resolveBatch(startIndex);
         });
+        return;
+    }
+
+    if (m_selectionPreview) {
+        emit logLine(tr("部分组件名称暂时无法获取，保留文件编号供选择"));
+        finishSelectionMetadata();
         return;
     }
 
@@ -1044,6 +1091,7 @@ void ModpackDownloader::checkStall()
 
 void ModpackDownloader::cancel()
 {
+    if (m_selectionPreview) { cancelSelectionMetadata(); return; }
     if (!m_running) return;
     m_cancelled = true;
     if (m_stallTimer) m_stallTimer->stop();

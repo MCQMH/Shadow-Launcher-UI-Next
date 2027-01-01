@@ -74,9 +74,11 @@ Item {
         // 超过上限丢最老的
         while (toastModel.count > root.maxToasts)
             toastModel.remove(toastModel.count - 1)
+        return tid
     }
 
     function removeToast(tid) {
+        delete root._handlers[tid]
         for (var i = 0; i < toastModel.count; ++i) {
             if (toastModel.get(i).tid === tid) { toastModel.remove(i); return }
         }

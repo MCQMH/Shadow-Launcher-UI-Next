@@ -77,6 +77,10 @@ public:
     // includeOptional=true 时连可选文件一起下。
     /// resumeFailedOnly=true 时跳过 status 已是 done/skipped 的文件（只补下失败的）。
     void start(bool includeOptional, bool resumeFailedOnly = false);
+    void start(const QSet<int>& selectedOptionalIndexes, bool resumeFailedOnly = false);
+    // 仅解析选择界面所需的 CF 元数据，不启动下载引擎或写入文件。
+    void prepareSelectionMetadata();
+    void cancelSelectionMetadata();
     void cancel();
     bool isRunning() const { return m_running; }
     /// 当前下载速度（MB/s）：转发动机全局 EMA（基于全局已下载字节，带平滑与衰减）。
@@ -99,6 +103,7 @@ signals:
     void fileFinished(int index, bool success, const QString& error);
     void queueProgress(int completed, int total, int failed);
     void allFinished(bool cancelled);
+    void selectionMetadataReady();
     void logLine(const QString& msg);
 
 private:
@@ -123,6 +128,7 @@ private:
     void onResolveBatchDone(int startIndex, int status, const QByteArray& body);
     void processResolvedBatch(int startIndex, const QMap<int, QJsonObject>& byId,
                               const QSet<int>& officialOnly = {});
+    void finishSelectionMetadata();
     // deterministic=true：确定性错误（401/403/4xx 等），重试无意义 → 直接整体失败；
     // false：网络/限流类瞬时错误 → 批次级重试 kBatchRetryLimit 次后退避 1s/3s。
     void onResolveBatchFailed(int startIndex, const QString& err, bool deterministic = false);
@@ -150,7 +156,8 @@ private:
     QString m_apiKey;
     QString m_targetDir;
     QList<ModpackRemoteFile>* m_files = nullptr;       // 由任务层持有，运行期不做结构变更
-    bool m_includeOptional = false;
+    bool m_selectionPreview = false;
+    QList<int> m_cfIndexes;   // 本轮实际需要解析的 CF 文件索引（批次位置以此为准）
 
     QList<DlItem> m_items;                             // 按 files 顺序展开（含跳过项占位）
     int m_total = 0;

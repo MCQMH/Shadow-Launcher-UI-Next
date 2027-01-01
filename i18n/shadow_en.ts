@@ -5614,6 +5614,10 @@
 <context>
     <name>ShadowLauncher::ModpackDownloader</name>
     <message>
+        <source>部分组件名称暂时无法获取，保留文件编号供选择</source>
+        <translation>Some component names could not be retrieved. File IDs are available for selection.</translation>
+    </message>
+    <message>
         <location filename="../src/core/modpack/modpack_downloader.cpp" line="177"/>
         <source>⚠ 上一次模组下载未正常结束，已强制重置后重新开始</source>
         <translation type="unfinished"></translation>
@@ -5887,6 +5891,26 @@
 </context>
 <context>
     <name>ShadowLauncher::ModpackInstallTask</name>
+    <message>
+        <source>等待选择可选组件</source>
+        <translation>Waiting for optional component selection</translation>
+    </message>
+    <message>
+        <source>读取整合包组件</source>
+        <translation>Reading modpack components</translation>
+    </message>
+    <message>
+        <source>正在读取组件信息…</source>
+        <translation>Reading component information…</translation>
+    </message>
+    <message>
+        <source>游戏文件夹已切换，请重新导入整合包</source>
+        <translation>The game folder changed. Please import the modpack again.</translation>
+    </message>
+    <message>
+        <source>无法创建整合包版本目录</source>
+        <translation>Unable to create the modpack version directory</translation>
+    </message>
     <message>
         <location filename="../src/core/modpack/modpack_install_task.cpp" line="83"/>
         <source>[追踪] MC/加载器安装停摆 30s（进度 %1），按失败收口</source>
@@ -8444,6 +8468,14 @@
 <context>
     <name>SideBar</name>
     <message>
+        <source>待选择</source>
+        <translation>Select</translation>
+    </message>
+    <message>
+        <source>有整合包等待选择组件</source>
+        <translation>A modpack is waiting for component selection</translation>
+    </message>
+    <message>
         <location filename="../ui/SideBar.qml" line="41"/>
         <source>启动</source>
         <translation>Launch</translation>
@@ -8569,6 +8601,10 @@
 </context>
 <context>
     <name>StageShell</name>
+    <message>
+        <source>整合包等待选择可选组件，点击查看</source>
+        <translation>The modpack is waiting for component selection. Click to view.</translation>
+    </message>
     <message>
         <source>已有整合包任务正在进行，请等待完成</source>
         <translation>A modpack task is already in progress. Please wait for it to finish.</translation>
@@ -11240,6 +11276,73 @@ The directory of this version, including its mods, worlds and settings, will be 
         <location filename="../ui/pages/ModUpdatesDialog.qml" line="315"/>
         <source>返回选择</source>
         <translation>Back to selection</translation>
+    </message>
+</context>
+<context>
+    <name>ModpackComponentsPanel</name>
+    <message>
+        <source>模组</source>
+        <translation>Mod</translation>
+    </message>
+    <message>
+        <source>资源包</source>
+        <translation>Resource pack</translation>
+    </message>
+    <message>
+        <source>光影包</source>
+        <translation>Shader pack</translation>
+    </message>
+    <message>
+        <source>数据包</source>
+        <translation>Data pack</translation>
+    </message>
+    <message>
+        <source>未知类型</source>
+        <translation>Unknown type</translation>
+    </message>
+    <message>
+        <source>其他资源</source>
+        <translation>Other resource</translation>
+    </message>
+    <message>
+        <source>暂未获取文件名</source>
+        <translation>Filename unavailable</translation>
+    </message>
+    <message>
+        <source>必需组件 %1 项 · 自动安装</source>
+        <translation>%1 required components · Installed automatically</translation>
+    </message>
+    <message>
+        <source>收起详情</source>
+        <translation>Hide details</translation>
+    </message>
+    <message>
+        <source>查看详情</source>
+        <translation>View details</translation>
+    </message>
+    <message>
+        <source>可选组件 · 已选 %1 / %2</source>
+        <translation>Optional components · %1 / %2 selected</translation>
+    </message>
+    <message>
+        <source>全选</source>
+        <translation>Select all</translation>
+    </message>
+    <message>
+        <source>清空</source>
+        <translation>Clear</translation>
+    </message>
+    <message>
+        <source>将安装 %1 个必需组件和 %2 个可选组件</source>
+        <translation>%1 required and %2 optional components will be installed</translation>
+    </message>
+    <message>
+        <source>取消安装</source>
+        <translation>Cancel installation</translation>
+    </message>
+    <message>
+        <source>开始安装</source>
+        <translation>Start installation</translation>
     </message>
 </context>
 </TS>

@@ -6,6 +6,7 @@ import ShadowLauncher.Next
 Item {
     id: root
     property bool narrow: false
+    property bool progressNeedsAttention: false
     // ── 选中项用**稳定 key**，不用显示文案 ──
     // 以前这里直接存中文 label，StageShell 也拿 label 做 `=== "下载"` 判断。
     // 一旦文案进翻译（界面语言切换），判断值会跟着变成译文，整个路由直接失效。
@@ -157,6 +158,9 @@ Item {
             readonly property bool isMain: modelData.group === "main"
             // 子项（下载进度等）也能被高亮：选中态就是"当前导航项"
             readonly property bool sel: root.currentKey === modelData.key
+            readonly property bool attention: modelData.key === "progress" && root.progressNeedsAttention
+            Accessible.name: modelData.label
+            Accessible.description: row.attention ? qsTr("有整合包等待选择组件") : ""
 
             // 只画 hover 底色；选中底色由 root 的滑块统一提供
             Rectangle {
@@ -173,11 +177,13 @@ Item {
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: root.narrow ? 0 : 10
+                anchors.rightMargin: root.narrow ? 0 : 8
                 spacing: 10
                 SIcon {
                     name: modelData.ic
                     size: 17
                     color: row.sel ? Theme.fg : Theme.fg2
+                    Behavior on color { ColorAnimation { duration: Theme.durBase } }
                     Layout.alignment: root.narrow ? Qt.AlignHCenter : Qt.AlignLeft
                     // 选中瞬间轻微弹一下（过冲缓动），提示"落到这一项了"
                     scale: row.sel ? 1.0 : 0.94
@@ -186,12 +192,41 @@ Item {
                 Text {
                     visible: !root.narrow
                     text: modelData.label
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    elide: Text.ElideRight
                     color: row.sel ? Theme.fg : Theme.fg2
+                    Behavior on color { ColorAnimation { duration: Theme.durBase } }
                     font.family: Theme.fontFamily
                     font.pixelSize: 14
                     font.weight: row.sel ? Font.DemiBold : Font.Normal
                 }
-                Item { Layout.fillWidth: true }
+                Item { visible: root.narrow; Layout.fillWidth: true }
+                Rectangle {
+                    visible: row.attention && !root.narrow
+                    implicitWidth: attentionLabel.implicitWidth + 12
+                    implicitHeight: 20
+                    radius: height / 2
+                    color: Theme.accentSoft
+                    Text {
+                        id: attentionLabel
+                        anchors.centerIn: parent
+                        text: qsTr("待选择")
+                        color: Theme.accentText
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 10
+                        font.weight: Font.DemiBold
+                    }
+                }
+            }
+            Rectangle {
+                anchors.top: parent.top
+                anchors.right: parent.right
+                anchors.margins: 5
+                width: 7; height: 7; radius: 4
+                color: Theme.accent
+                opacity: row.attention && root.narrow ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Theme.durBase } }
             }
             MouseArea {
                 id: rowHover

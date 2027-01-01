@@ -36,6 +36,8 @@ ModpackImporter::ModpackImporter(QObject* parent)
     : QObject(parent)
     , m_task(new ModpackInstallTask(this))
 {
+    connect(m_task, &ModpackInstallTask::componentSelectionChanged,
+            this, &ModpackImporter::componentSelectionChanged);
     connect(m_task, &ModpackInstallTask::stepChanged, this, [this](const QString& s) {
         m_currentStep = s;
         emit stepChanged();
@@ -79,6 +81,8 @@ ModpackImporter::~ModpackImporter() = default;
 // ── Properties ──
 
 bool ModpackImporter::isBusy() const { return m_busy; }
+bool ModpackImporter::wasCancelled() const { return m_task->wasCancelled(); }
+QVariantMap ModpackImporter::componentSelection() const { return m_task->componentSelection(); }
 QString ModpackImporter::statusText() const { return m_statusText; }
 qreal ModpackImporter::progress() const { return m_progress; }
 QString ModpackImporter::currentFile() const { return m_currentFile; }
@@ -91,6 +95,22 @@ QVariantList ModpackImporter::modItems() const { return m_modItems; }
 // ── Public API ──
 
 void ModpackImporter::startImport(const QString& zipFilePath, const QString& versionName, bool includeOptional, const QString& iconUrl)
+{
+    startImportImpl(zipFilePath, versionName, includeOptional, iconUrl, false);
+}
+
+void ModpackImporter::startImportInteractive(const QString& zipFilePath, const QString& versionName, const QString& iconUrl)
+{
+    startImportImpl(zipFilePath, versionName, false, iconUrl, true);
+}
+
+bool ModpackImporter::confirmComponentSelection(const QString& token, const QVariantList& selectedIndexes)
+{
+    return m_task->confirmComponentSelection(token, selectedIndexes);
+}
+
+void ModpackImporter::startImportImpl(const QString& zipFilePath, const QString& versionName, bool includeOptional,
+                                     const QString& iconUrl, bool promptOptional)
 {
     // 入口日志：任何路径（含 busy 早退）都先落日志，便于定位「点击无响应」类问题
     qCInfo(logMod) << "[modpack] startImport 被调用:" << zipFilePath
@@ -123,7 +143,7 @@ void ModpackImporter::startImport(const QString& zipFilePath, const QString& ver
     qCInfo(logMod) << "[modpack] 开始导入:" << zipFilePath
                    << (includeOptional ? "(含可选文件)" : "");
 
-    m_task->start(zipFilePath, versionName, includeOptional, iconUrl);
+    m_task->start(zipFilePath, versionName, includeOptional, iconUrl, promptOptional);
 }
 
 void ModpackImporter::cancelImport()

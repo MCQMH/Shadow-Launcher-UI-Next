@@ -5577,6 +5577,10 @@
 <context>
     <name>ShadowLauncher::ModpackDownloader</name>
     <message>
+        <source>部分组件名称暂时无法获取，保留文件编号供选择</source>
+        <translation>部分组件名称暂时无法获取，保留文件编号供选择</translation>
+    </message>
+    <message>
         <location filename="../src/core/modpack/modpack_downloader.cpp" line="177"/>
         <source>⚠ 上一次模组下载未正常结束，已强制重置后重新开始</source>
         <translation>⚠ 上一次模组下载未正常结束，已强制重置后重新开始</translation>
@@ -5850,6 +5854,26 @@
 </context>
 <context>
     <name>ShadowLauncher::ModpackInstallTask</name>
+    <message>
+        <source>等待选择可选组件</source>
+        <translation>等待选择可选组件</translation>
+    </message>
+    <message>
+        <source>读取整合包组件</source>
+        <translation>读取整合包组件</translation>
+    </message>
+    <message>
+        <source>正在读取组件信息…</source>
+        <translation>正在读取组件信息…</translation>
+    </message>
+    <message>
+        <source>游戏文件夹已切换，请重新导入整合包</source>
+        <translation>游戏文件夹已切换，请重新导入整合包</translation>
+    </message>
+    <message>
+        <source>无法创建整合包版本目录</source>
+        <translation>无法创建整合包版本目录</translation>
+    </message>
     <message>
         <location filename="../src/core/modpack/modpack_install_task.cpp" line="83"/>
         <source>[追踪] MC/加载器安装停摆 30s（进度 %1），按失败收口</source>
@@ -8423,6 +8447,14 @@
 <context>
     <name>SideBar</name>
     <message>
+        <source>待选择</source>
+        <translation>待选择</translation>
+    </message>
+    <message>
+        <source>有整合包等待选择组件</source>
+        <translation>有整合包等待选择组件</translation>
+    </message>
+    <message>
         <location filename="../ui/SideBar.qml" line="41"/>
         <source>启动</source>
         <translation>启动</translation>
@@ -8548,6 +8580,10 @@
 </context>
 <context>
     <name>StageShell</name>
+    <message>
+        <source>整合包等待选择可选组件，点击查看</source>
+        <translation>整合包等待选择可选组件，点击查看</translation>
+    </message>
     <message>
         <source>已有整合包任务正在进行，请等待完成</source>
         <translation>已有整合包任务正在进行，请等待完成</translation>
@@ -11207,6 +11243,73 @@
         <location filename="../ui/pages/ModUpdatesDialog.qml" line="315"/>
         <source>返回选择</source>
         <translation>返回选择</translation>
+    </message>
+</context>
+<context>
+    <name>ModpackComponentsPanel</name>
+    <message>
+        <source>模组</source>
+        <translation>模组</translation>
+    </message>
+    <message>
+        <source>资源包</source>
+        <translation>资源包</translation>
+    </message>
+    <message>
+        <source>光影包</source>
+        <translation>光影包</translation>
+    </message>
+    <message>
+        <source>数据包</source>
+        <translation>数据包</translation>
+    </message>
+    <message>
+        <source>未知类型</source>
+        <translation>未知类型</translation>
+    </message>
+    <message>
+        <source>其他资源</source>
+        <translation>其他资源</translation>
+    </message>
+    <message>
+        <source>暂未获取文件名</source>
+        <translation>暂未获取文件名</translation>
+    </message>
+    <message>
+        <source>必需组件 %1 项 · 自动安装</source>
+        <translation>必需组件 %1 项 · 自动安装</translation>
+    </message>
+    <message>
+        <source>收起详情</source>
+        <translation>收起详情</translation>
+    </message>
+    <message>
+        <source>查看详情</source>
+        <translation>查看详情</translation>
+    </message>
+    <message>
+        <source>可选组件 · 已选 %1 / %2</source>
+        <translation>可选组件 · 已选 %1 / %2</translation>
+    </message>
+    <message>
+        <source>全选</source>
+        <translation>全选</translation>
+    </message>
+    <message>
+        <source>清空</source>
+        <translation>清空</translation>
+    </message>
+    <message>
+        <source>将安装 %1 个必需组件和 %2 个可选组件</source>
+        <translation>将安装 %1 个必需组件和 %2 个可选组件</translation>
+    </message>
+    <message>
+        <source>取消安装</source>
+        <translation>取消安装</translation>
+    </message>
+    <message>
+        <source>开始安装</source>
+        <translation>开始安装</translation>
     </message>
 </context>
 </TS>
