@@ -187,7 +187,7 @@ void VersionDownloader::setDownloadConfig(const DownloadConfig& config)
 void VersionDownloader::downloadVersion(const QJsonObject& versionJson,
                                          const QString& versionId)
 {
-    if (m_state == Running || m_state == Paused) {
+    if (m_state == Running || m_state == Paused || m_state == Verifying || m_verifyThread || m_collectingVerify) {
         emit logMessage(QStringLiteral("[盘古] [警告] 已有下载任务进行中"));
         return;
     }
@@ -704,9 +704,12 @@ void VersionDownloader::finishTransferPhase()
 
     m_state = Verifying;
     m_downloadFailedCount = failedCount;
+    m_collectingVerify = true;
     emit stateChanged();
     emit logMessage(QStringLiteral("[盘古] 正在进行完整性校验..."));
-    startAsyncVerify(collectVerifyItems(m_currentVersionJson, m_currentVersionId));
+    const auto items = collectVerifyItems(m_currentVersionJson, m_currentVersionId);
+    m_collectingVerify = false;
+    startAsyncVerify(items);
 }
 
 // ═══════════════════════════════════════════════════════════
