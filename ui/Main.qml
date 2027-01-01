@@ -24,6 +24,13 @@ Window {
     // 启动动画必须等这一刻才开演，否则会在 QML 同步构建期间被"快进"掉。
     property bool firstFrame: false
 
+    // MCQMH: 「准备就绪时才显示」（个性化最底部开关，C++ 传 bootWaitReady 进来）。
+    // 开启时启动不弹封面窗，改由任务栏按钮 + 不定态进度当反馈；窗口由 C++ 先搬到屏幕外，
+    // 首帧渲染完成后再搬回屏幕中央。这里只留一个状态标记供 C++ 判断是否还没就绪。
+    // 不用 opacity/visible 来做：visible=false 不渲染（等不到首帧回调），
+    // opacity=0 会让窗口变成 layered window，DWM 圆角就没了。
+    property bool bootWaiting: (typeof bootWaitReady !== "undefined") ? bootWaitReady : false
+
     // 窗口尺寸：默认就是设计稿的 1100x720，不按屏幕缩。
     // 只有屏幕明显放不下（逻辑高 < 640 / 宽 < 1000）时才收口，避免小屏笔记本不可用；
     // 不要为了个别元素被裁就改全局默认尺寸。
