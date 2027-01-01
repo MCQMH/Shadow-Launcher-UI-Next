@@ -14,8 +14,6 @@
 
 #include <QtConcurrent>
 #include <QThreadPool>
-#include <QPointer>
-#include <atomic>
 
 #include "../core/step_keys.h"
 #include "../core/source_policy.h"
@@ -2143,17 +2141,15 @@ void VersionBackend::cleanupCanceledVersion(const QString& versionId, const QStr
         // 删成功后清掉登记：同一个目录不做第二次"本次新建"声明
         m_installCreatedDirs.remove(QDir::cleanPath(versionDir));
 
-        // MCQMH: 递归删除移到后台线程。版本目录含 libraries/assets 数千个小文件，
-        // 主线程同步 removeRecursively 会让点「取消」后的窗口长时间无响应。
-        // 后台先改名释放原路径，再删 trash，避免与立即重装并发写同一目录。
-        const QString dirToRemove = versionDir;
-        ShadowLauncher::CleanupGuard::removeDirAsync(dirToRemove, [versionId](bool ok) {
-            if (!ok) {
-                qCWarning(logVersion).noquote()
-                    << QStringLiteral("[cancel-cleanup] %1: 清理失败 (部分文件可能被占用)")
-                           .arg(versionId);
-            }
-        });
+        if (!dir.removeRecursively()) {
+
+            qCWarning(logVersion).noquote()
+
+                << QStringLiteral("[cancel-cleanup] %1: 清理失败 (部分文件可能被占用)")
+
+                       .arg(versionId);
+
+        }
 
     }
 
@@ -10314,44 +10310,28 @@ void VersionBackend::destroyMergedContext(const QString& installId)
         qCWarning(logVersion) << QStringLiteral("[追踪] 取消时安装 worker 仍在运行，改为延迟清理: %1")
             .arg(dir);
         auto tries = std::make_shared<int>(0);
-        // MCQMH: 大目录递归删除丢线程池，避免 500ms 轮询回调在 UI 线程
-        // 同步 removeRecursively 造成卡顿；deleting 防止上一轮删除未结束又并发删同一目录。
-        auto deleting = std::make_shared<std::atomic<bool>>(false);
         auto* timer = new QTimer(this);
         timer->setInterval(500);
-        QPointer<QTimer> timerGuard(timer);
-        connect(timer, &QTimer::timeout, this, [this, timerGuard, dir, tries, deleting]() {
+        connect(timer, &QTimer::timeout, this, [this, timer, dir, tries]() {
             ++(*tries);
-            if (!QDir(dir).exists()) {
+            if (QDir(dir).exists()) {
+                QDir d(dir);
+                // removeRecursively 返回 false 时说明还有句柄/子目录在写，下一轮再试
+                if (d.removeRecursively() && !QDir(dir).exists()) {
+                    TempTracker::forget(dir);
+                    qCInfo(logVersion) << QStringLiteral("[追踪] 临时目录延迟清理完成: %1").arg(dir);
+                    timer->stop();
+                    timer->deleteLater();
+                }
+            } else {
                 TempTracker::forget(dir);
-                qCInfo(logVersion) << QStringLiteral("[追踪] 临时目录已不存在，停止延迟清理: %1").arg(dir);
-                if (timerGuard) { timerGuard->stop(); timerGuard->deleteLater(); }
-                return;
+                timer->stop();
+                timer->deleteLater();
             }
-            if (!deleting->load()) {
-                deleting->store(true);
-                // MCQMH: 后台线程不持有裸 this——后端可能在删除进行中被销毁，
-                // 用 QPointer 保证回调前判空，避免悬垂调用。
-                QPointer<VersionBackend> self(this);
-                QThreadPool::globalInstance()->start([self, dir, deleting, timerGuard]() {
-                    bool gone = true;
-                    if (QDir(dir).exists())
-                        gone = QDir(dir).removeRecursively();
-                    if (!self) return;
-                    QMetaObject::invokeMethod(self.data(), [dir, gone, deleting, timerGuard]() {
-                        deleting->store(false);
-                        if (gone && !QDir(dir).exists()) {
-                            TempTracker::forget(dir);
-                            qCInfo(logVersion) << QStringLiteral("[追踪] 临时目录延迟清理完成: %1").arg(dir);
-                            if (timerGuard) { timerGuard->stop(); timerGuard->deleteLater(); }
-                        }
-                    }, Qt::QueuedConnection);
-                });
-            }
-            if (*tries >= 60 && timerGuard && timerGuard->isActive()) {
+            if (*tries >= 60 && timer->isActive()) {
                 qCWarning(logVersion) << QStringLiteral("[追踪] 临时目录延迟清理超时，留给下次启动: %1").arg(dir);
-                timerGuard->stop();
-                timerGuard->deleteLater();
+                timer->stop();
+                timer->deleteLater();
             }
         });
         timer->start();
