@@ -100,15 +100,19 @@ void ModLoaderInstaller::cancel() {
     m_activeReplies.clear();
 
     // Kill any running QProcess children (OptiFine installer).
-    // QProcess destructor blocks until the process exits, so we must
-    // explicitly kill() first to avoid blocking the main thread.
-    for (auto* child : children()) {
+    // QProcess 析构会阻塞到进程退出，所以不能在 UI 线程 waitForFinished（最长 5s）。
+    // 这里先 kill()，再把进程脱离父对象：它不再随 installer 析构，
+    // 进程结束后由 finished 信号自行 deleteLater，cancel() 立即返回。
+    // MCQMH: children() 返回的是内部列表本身，下面会改父对象（setParent(nullptr)），
+    // 必须先把列表拷出来再遍历，否则边遍历边改父对象会让迭代器失效。
+    const QObjectList kids = children();
+    for (auto* child : kids) {
         auto* proc = qobject_cast<QProcess*>(child);
         if (proc && proc->state() != QProcess::NotRunning) {
             qCInfo(logLoader) << QStringLiteral("[安装] 正在终止子进程: %1").arg(proc->program());
             proc->kill();
-            if (!proc->waitForFinished(5000))
-                qCWarning(logLoader) << QStringLiteral("[安装] 子进程未能及时终止");
+            proc->setParent(nullptr);
+            QObject::connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
         }
     }
 

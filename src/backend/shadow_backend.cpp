@@ -1719,6 +1719,9 @@ void ShadowBackend::refreshVersionDetails()
     QStringList entries;
     for (const QFileInfo& fi : entryInfos) {
         if (isVersionEntryLink(fi)) continue;  // 跳过 junction（pre-1.6 versions/.minecraft 误识别为版本）
+        // MCQMH: 跳过取消/失败后正在后台删除的目录（cleanup_guard 会把它们改名为
+        // .shadow-trash-*），否则里面的版本 json 还在，列表里会冒出一个假版本。
+        if (fi.fileName().startsWith(QStringLiteral(".shadow-trash-"))) continue;
         entries << fi.fileName();
     }
     // Build a lookup for release times
