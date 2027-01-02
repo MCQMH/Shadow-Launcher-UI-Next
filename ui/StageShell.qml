@@ -1622,6 +1622,8 @@ Item {
         anchors.fill: parent
         z: 800
         active: !crashDialog.opened && !crashDialog.closing
+        // 收藏页里拖卡片换收藏夹时，这个「拖入文件」遮罩必须让开（否则整页一片红说不接受）
+        ignoreInAppDrag: favoritesPage.dragActive
         // 这里只做**粗筛**：拖动过程中不可能去开压缩包（每移动一下解一个 zip 会卡死），
         // 所以按扩展名放过候选，真正的类型判定留给松手后的 classifyDroppedTarget。
         // 目的只有一个：拖 .png / .exe 这种明显不可能的东西进来时，当场就告诉用户不行，

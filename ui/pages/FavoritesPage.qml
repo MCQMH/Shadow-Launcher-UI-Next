@@ -1256,6 +1256,8 @@ Item {
                                 Item {
                                     id: dragCarrier
                                     width: 1; height: 1
+                                    // 给全局 SDropZone 认的标记：这是页内卡片，不是文件
+                                    readonly property bool isFavCardDrag: true
                                     Drag.active: hov.drag.active
                                     Drag.dragType: Drag.Internal
                                     Drag.keys: ["favcard"]
@@ -1427,7 +1429,9 @@ Item {
                                     drag.threshold: 6
                                     onPressed: page.beginDragKeys(modelData.key)
                                     onPositionChanged: page.dragActive = drag.active
-                                    onReleased: if (!drag.active) page.dragActive = false
+                                    // 松手就复位：drag.active 在松手那一瞬仍是 true，
+                                    // 只按它判断会把这个状态永久留在 true 上（拖入遮罩就一直被禁用）
+                                    onReleased: page.dragActive = false
                                     onCanceled: { page.dragActive = false; page.dragKeys = [] }
                                 }
 
