@@ -88,6 +88,8 @@ Item {
     readonly property var subItems: {
         var all = [
             { key: "progress", ic: "list",      label: qsTr("下载进度"), group: "sub" },
+            // MCQMH: 收藏页入口（放在子区，与下载进度同层）
+            { key: "favorites", ic: "star",     label: qsTr("收藏"),     group: "sub" },
             { key: "help",     ic: "book-open", label: qsTr("帮助文档"), group: "sub" },
             { key: "sponsor",  ic: "heart",     label: qsTr("赞助"),     group: "sub" },
         ]

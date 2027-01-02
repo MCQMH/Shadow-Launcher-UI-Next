@@ -34,6 +34,158 @@ Item {
     function openExternal(url) {
         if (url && url.length > 0) Qt.openUrlExternally(url)
     }
+
+    // ══ MCQMH: 收藏 ══
+    // 只碰 favorites/v1 这一个 key；收藏页读同一份，两边改完都整包写回。
+    function favLoad() {
+        var txt = page.b ? page.b.favoritesJson() : ""
+        if (txt === null || txt === undefined) txt = ""
+        var d = null
+        if (txt && String(txt).length > 0) {
+            try { d = JSON.parse(String(txt)) } catch (e) { d = null }
+        }
+        if (!d || typeof d !== "object") d = null
+        if (!d) d = { v: 1, items: [], folders: [] }
+        if (!d.items) d.items = []
+        if (!d.folders || d.folders.length === 0)
+            d.folders = [{ id: "default", name: qsTr("默认收藏夹"), color: "#f5c542", locked: true }]
+        page.favData = d
+    }
+    function favSave() {
+        if (!page.b) return
+        page.favData.v = 1
+        page.b.setFavoritesJson(JSON.stringify(page.favData))
+    }
+    function favItemFor(kind, slug, meta) {
+        return {
+            key: kind + "|" + slug, type: kind, slug: slug,
+            source: (meta && meta.source) || "", title: (meta && meta.title) || "",
+            zh: (meta && meta.zh) || "", desc: (meta && meta.desc) || "",
+            icon: (meta && meta.icon) || "", dl: (meta && meta.dl) || "",
+            date: (meta && meta.date) || "", ver: "",
+            folders: ["default"]
+        }
+    }
+    // 返回 true 表示这次真写进去了（已存在则什么都不做）
+    function favAddOne(obj) {
+        if (!page.favData.items) page.favData.items = []
+        for (var i = 0; i < page.favData.items.length; ++i)
+            if (page.favData.items[i] && page.favData.items[i].key === obj.key) return false
+        page.favData.items.push(obj)
+        return true
+    }
+    function favRemoveKey(k) {
+        var out = []
+        var it = page.favData.items || []
+        for (var i = 0; i < it.length; ++i)
+            if (it[i] && it[i].key !== k) out.push(it[i])
+        page.favData.items = out
+    }
+    function toggleFavorite() {
+        if (page.slug.length === 0) return
+        page.favLoad()
+        if (page.faved) {
+            page.favRemoveKey(page.favKey)
+            page.favSave()
+            if (page.toast) page.toast.show(qsTr("已取消收藏"), 2000, "info")
+            return
+        }
+        if (page.favAddOne(page.favItemFor(page.kind, page.slug, page.item))) page.favSave()
+        if (page.toast) page.toast.show(qsTr("已收藏「%1」").arg(page.item.zh || page.item.title || page.slug), 1800, "info")
+        // 只有 Mod 有必需前置；光影/资源包没有
+        if (page.kind === "mod") page.favScanDeps()
+    }
+
+    // 逐个查必需前置并一起收藏（已在收藏夹里的静默跳过，不重复请求）
+    function favScanDeps() {
+        page.favQueue = [{ slug: page.slug, meta: page.item }]
+        page.favSeen = {}
+        page.favSeen[page.slug] = true
+        page.favDepAdded = 0
+        page.favNextDep()
+    }
+    function favNextDep() {
+        if (!page.b) return
+        if (!page.favQueue || page.favQueue.length === 0) {
+            page.favPending = ""
+            page.favDepPending = ""
+            if (page.favDepAdded > 0 && page.toast)
+                page.toast.show(qsTr("已一并收藏 %1 个必需前置").arg(page.favDepAdded), 2600, "info")
+            return
+        }
+        var job = page.favQueue.shift()
+        page.favCurJob = job
+        page.favPending = job.slug
+        page.b.fetchModVersions([job.slug])
+    }
+    // 从版本池里挑一个：release > beta > alpha，同档取日期最新
+    function favPickVersion(vers, details) {
+        var pool = []
+        var gv = page.selGame || ""
+        for (var i = 0; i < vers.length; ++i) {
+            var v = vers[i] || {}
+            var d = details[(v.gv || v.game_version || "") + "|" + (v.version_number || "")] || {}
+            var gvs = d.game_version || []
+            if (gv.length > 0 && gvs.length > 0 && gvs.indexOf(gv) < 0) continue
+            var t = String(d.version_type || v.version_type || "release").toLowerCase()
+            pool.push({
+                id: v.id || d.id || "", type: t,
+                date: String(d.date_published || v.date_published || ""),
+                gv: v.gv || (gvs.length > 0 ? gvs[0] : "")
+            })
+        }
+        if (pool.length === 0) return null
+        pool.sort(function (a, b) {
+            var ra = a.type === "release" ? 3 : (a.type === "beta" ? 2 : (a.type === "alpha" ? 1 : 0))
+            var rb = b.type === "release" ? 3 : (b.type === "beta" ? 2 : (b.type === "alpha" ? 1 : 0))
+            if (ra !== rb) return rb - ra
+            if (a.date !== b.date) return a.date < b.date ? 1 : -1
+            return 0
+        })
+        return pool[0]
+    }
+    // 版本池回来了：先把这个 mod 本身收进收藏夹（元数据取自入队时的那份），再查它的必需前置
+    function favOnVersions(slug, vers, details) {
+        if (page.favPending.length === 0 || slug !== page.favPending) return
+        page.favPending = ""
+        var job = page.favCurJob || ({ slug: slug, meta: null })
+        page.favCurJob = null
+        if (job.meta) page.favAddOneIfNew(slug, job.meta)
+        var best = page.favPickVersion(vers || [], details || ({}))
+        if (!best || String(best.id).length === 0) { page.favNextDep(); return }
+        page.favDepPending = String(best.id)
+        page.b.fetchVersionDependencies(slug, String(best.id), "", "")
+    }
+    function favAddOneIfNew(slug, meta) {
+        var obj = page.favItemFor("mod", slug, meta)
+        if (page.favAddOne(obj)) { page.favSave(); page.favDepAdded++ }
+    }
+    function favOnDeps(versionId, deps) {
+        if (page.favDepPending.length === 0 || versionId !== page.favDepPending) return
+        page.favDepPending = ""
+        var list = deps || []
+        var q = page.favQueue || []
+        for (var i = 0; i < list.length; ++i) {
+            var d = list[i] || {}
+            if (String(d.dependency_type || "required") !== "required") continue
+            var ds = String(d.slug || "")
+            if (ds.length === 0 || page.favSeen[ds]) continue
+            if (page.favData.items) {
+                var dup = false
+                for (var k = 0; k < page.favData.items.length; ++k)
+                    if (page.favData.items[k] && page.favData.items[k].key === ("mod|" + ds)) { dup = true; break }
+                if (dup) { page.favSeen[ds] = true; continue }
+            }
+            page.favSeen[ds] = true
+            if (q.length < 12) q.push({ slug: ds, meta: {
+                source: d.source || "Modrinth", title: d.title || ds,
+                zh: d.title || "", desc: "", icon: d.icon_url || "",
+                dl: "", date: ""
+            } })
+        }
+        page.favQueue = q
+        page.favNextDep()
+    }
     // 窗口宽度而非自身宽度：侧栏收起/展开时自身宽度会变，用它判断会在动画最后一帧
     // 突然从宽布局切到窄布局（用户看到的「最后一刻震动卡一下」）
     readonly property bool narrow: (Window.window ? Window.window.width : width) < 900
@@ -60,6 +212,24 @@ Item {
     property var requestedCfGames: ({})
     property bool showOld: false
     property var deps: []
+
+    // ── MCQMH: 收藏（与收藏页共用后端 favorites/v1，同一份数据） ──
+    property var favData: ({ v: 1, items: [], folders: [] })
+    // 收藏 Mod 时补前置用的队列（广度优先，去重，上限 12）
+    property var favQueue: []
+    property var favSeen: ({})
+    property string favPending: ""
+    property var favCurJob: null
+    property string favDepPending: ""
+    property int favDepAdded: 0
+    readonly property string favKey: page.kind + "|" + page.slug
+    readonly property bool faved: {
+        if (!page.favData || !page.favData.items) return false
+        var it = page.favData.items
+        for (var i = 0; i < it.length; ++i)
+            if (it[i] && it[i].key === page.favKey) return true
+        return false
+    }
     property var depChecked: ({})
     property bool depsLoading: false
     // CurseForge 项目（纯数字 slug）：依赖走 /mods/{id} 的 latestFiles，不是版本级接口
@@ -176,7 +346,7 @@ Item {
                                            && currentFile.id !== latest.id
 
     // 换资源必须清掉选择：否则旧 id 会带到下一个资源的详情页
-    onSlugChanged: { page.pickedId = ""; page.showOld = false }
+    onSlugChanged: { page.pickedId = ""; page.showOld = false; page.favLoad() }
 
     // 换文件时让主卡文字轻闪一下：值本身是瞬间变的，用户很难注意到「我换到另一个版本了」。
     // 与项目其它「内容更新」同款手法：opacity 变低再回升，一段 durFast 就够，不做花哨的位移动画。
@@ -205,7 +375,7 @@ Item {
         if (modpackNamePopup) modpackNamePopup.close()
         Qt.callLater(page.loadVersions)
     }
-    Component.onCompleted: if (slug.length > 0) Qt.callLater(page.loadVersions)
+    Component.onCompleted: { page.favLoad(); if (slug.length > 0) Qt.callLater(page.loadVersions) }
 
     function loadVersions() {
         page.versions = []
@@ -424,7 +594,14 @@ Item {
     Connections {
         target: page.b
         enabled: page.b !== null
-        function onModVersionsPartial(s, vers, details) { page.applyVersions(s, vers, details) }
+        function onModVersionsPartial(s, vers, details) {
+            // 收藏补前置时也在拉版本：命中就交给收藏流程，非本页资源不再进详情页列表
+            if (page.favPending.length > 0 && s === page.favPending) {
+                page.favOnVersions(s, vers, details)
+                if (s !== page.slug) return
+            }
+            page.applyVersions(s, vers, details)
+        }
         function onShaderVersionsPartial(s, vers, details) { page.applyVersions(s, vers, details) }
         function onResourcepackVersionsPartial(s, vers, details) { page.applyVersions(s, vers, details) }
         // 版本列表拉取失败（断网 / HTTP 非 2xx / 引擎未初始化）。
@@ -482,6 +659,11 @@ Item {
             page.depChecked = {}
         }
         function onVersionDependenciesResolved(versionId, deps) {
+            // 收藏补前置（versionId 与当前展示版本相同时两边都跑：内容本就一致，不会串）
+            if (page.favDepPending.length > 0 && versionId === page.favDepPending) {
+                page.favOnDeps(versionId, deps)
+                if (!page.currentFile || versionId !== page.currentFile.id) return
+            }
             if (page.kind === "datapack" || page.kind === "modpack" || !page.currentFile || versionId !== page.currentFile.id) return
             page.depsLoading = false
             page.deps = deps || []
@@ -1377,6 +1559,40 @@ Item {
                 }
             }
             MouseArea { id: backHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.back() }
+        }
+
+        // MCQMH: 收藏开关（写 favorites/v1，收藏页读同一份）
+        Rectangle {
+            id: favBtn
+            anchors.right: parent.right; anchors.rightMargin: page.padL
+            anchors.verticalCenter: parent.verticalCenter
+            width: favRow.width + 20; height: 28; radius: Theme.rSm
+            color: page.faved ? Theme.accentSoft : "transparent"
+            border.width: 1
+            border.color: page.faved ? Theme.accent
+                                    : (favHover.containsMouse ? Theme.line2 : Theme.line)
+            Row {
+                id: favRow
+                anchors.centerIn: parent
+                spacing: 6
+                SIcon {
+                    name: "star"
+                    size: 13
+                    color: page.faved ? "#f5c542" : Theme.fg2
+                }
+                Text {
+                    text: page.faved ? qsTr("已收藏") : qsTr("收藏")
+                    color: page.faved ? Theme.accentText : Theme.fg2
+                    font.family: Theme.fontFamily; font.pixelSize: 12
+                }
+            }
+            MouseArea {
+                id: favHover
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: page.toggleFavorite()
+            }
         }
     }
 

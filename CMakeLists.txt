@@ -306,6 +306,7 @@ set_source_files_properties(ui/pages/SetDownloadPane.qml PROPERTIES QT_RESOURCE_
 set_source_files_properties(ui/pages/SetAdvancedPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetAdvancedPane.qml)
 set_source_files_properties(ui/pages/SetAppearancePane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetAppearancePane.qml)
 set_source_files_properties(ui/pages/SetAboutPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetAboutPane.qml)
+set_source_files_properties(ui/pages/FavoritesPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/FavoritesPage.qml)
 
 qt_add_qml_module(ShadowLauncher
     URI ShadowLauncher.Next
@@ -345,6 +346,7 @@ qt_add_qml_module(ShadowLauncher
     ui/controls/SRipple.qml
         ui/pages/ResourcePage.qml
         ui/pages/ResourceDetailPage.qml
+        ui/pages/FavoritesPage.qml
         ui/pages/JavaPage.qml
         ui/pages/MultiplayerPage.qml
         ui/pages/VersionSettingsPage.qml

@@ -1,0 +1,1368 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2025-2026 影 / Shadow / xiaole1173
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Window
+import QtQuick.Controls
+import ShadowLauncher.Next
+
+// 收藏页（MCQMH）
+// 结构：顶栏（返回 + 标题 + 分类 tab + 搜索 + 窗口按钮，整条横跨窗口）
+//      → 下面分「收藏夹栏 / 内容区」
+// 内容区 = 资源来源筛选行 + 卡片网格 + 底部（实例 / 一键安装 / 分页）
+// 数据落 QSettings（backend.favoritesJson / setFavoritesJson），QML 侧只维护字符串。
+Item {
+    id: page
+    property var toast: null
+    readonly property var b: (typeof backend !== "undefined") ? backend : null
+    signal close()
+
+    // ── 外观 ──
+    readonly property int topH: 60
+    readonly property int sideW: 208
+    readonly property int padH: 16
+    readonly property int pageSize: 9
+
+    // ── 数据 ──
+    // item: { key, type, slug, source, title, zh, desc, icon, dl, date, ver, folders:[id] }
+    property var items: []
+    property var folders: [{ id: "default", name: qsTr("默认收藏夹"), color: "#f5c542", locked: true }]
+
+    // ── 视图状态 ──
+    property string scope: "folder"        // folder | all
+    property string curFolder: "default"
+    property int cat: 0                    // 0 全部 1 Mod 2 光影 3 资源包
+    property string query: ""
+    property string srcFilter: ""
+    property int pageIdx: 0
+    property bool inputFocused: false
+
+    // ── 多选 ──
+    property var selected: ({})
+
+    // ── 实例 / 批量安装 ──
+    property var instList: []
+    property string instId: ""
+    property bool installing: false
+    property string stageText: ""
+    property var queue: []
+    property var curJob: null
+    property var results: []
+    property int pendingDownloadId: -1
+
+    // ── 收藏时自动补前置 ──
+    property var depQueue: []
+    property var depVisited: ({})
+    property int depDepth: 0
+    property var depAdded: []
+
+    readonly property var catTabs: [
+        { key: 0, label: qsTr("全部") },
+        { key: 1, label: "Mod" },
+        { key: 2, label: qsTr("光影") },
+        { key: 3, label: qsTr("资源包") }
+    ]
+    readonly property var srcChips: ["", "Modrinth", "CurseForge"]
+
+    // 类型 key ↔ 目录 ↔ 中文名
+    function typeDir(t) {
+        if (t === "shader") return "shaderpacks"
+        if (t === "resourcepack") return "resourcepacks"
+        return "mods"
+    }
+    function typeLabel(t) {
+        if (t === "shader") return qsTr("光影")
+        if (t === "resourcepack") return qsTr("资源包")
+        return "Mod"
+    }
+    function catOf(t) {
+        if (t === "shader") return 2
+        if (t === "resourcepack") return 3
+        return 1
+    }
+    function keyOf(type, slug) { return type + "|" + slug }
+
+    // ── 持久化 ──
+    Component.onCompleted: page.loadFav()
+    function loadFav() {
+        if (!page.b) return
+        var raw = page.b.favoritesJson()
+        if (raw === null || raw === undefined || String(raw).length === 0) return
+        raw = String(raw)
+        try {
+            var d = JSON.parse(raw)
+            if (d && d.items && d.items.length !== undefined) page.items = d.items
+            if (d && d.folders && d.folders.length > 0) page.folders = d.folders
+        } catch (e) {
+            console.warn("[fav] 收藏数据解析失败", e)
+        }
+    }
+    function saveFav() {
+        if (!page.b) return
+        page.b.setFavoritesJson(JSON.stringify({ v: 1, items: page.items, folders: page.folders }))
+    }
+
+    // ── 收藏判定 ──
+    function findItem(type, slug) {
+        for (var i = 0; i < page.items.length; ++i)
+            if (page.items[i].key === page.keyOf(type, slug)) return page.items[i]
+        return null
+    }
+    function inFolder(type, slug, fid) {
+        var it = page.findItem(type, slug)
+        return !!it && it.folders.indexOf(fid) >= 0
+    }
+    function folderName(fid) {
+        for (var i = 0; i < page.folders.length; ++i)
+            if (page.folders[i].id === fid) return page.folders[i].name
+        return fid
+    }
+    function folderColor(fid) {
+        for (var i = 0; i < page.folders.length; ++i)
+            if (page.folders[i].id === fid) return page.folders[i].color
+        return "#98a1ae"
+    }
+    function countOf(fid) {
+        var n = 0
+        for (var i = 0; i < page.items.length; ++i)
+            if (page.items[i].folders.indexOf(fid) >= 0) n++
+        return n
+    }
+
+    // 一个项可属多夹：取消最后一个夹等于取消收藏
+    function toggleFolder(type, slug, fid) {
+        var arr = page.items.slice()
+        var key = page.keyOf(type, slug)
+        var idx = -1
+        for (var i = 0; i < arr.length; ++i) if (arr[i].key === key) { idx = i; break }
+        if (idx < 0) return
+        var it = {}
+        for (var k in arr[idx]) it[k] = arr[idx][k]
+        var fs = (it.folders || []).slice()
+        var p = fs.indexOf(fid)
+        if (p >= 0) fs.splice(p, 1); else fs.push(fid)
+        it.folders = fs
+        if (fs.length === 0) arr.splice(idx, 1)
+        else arr[idx] = it
+        page.items = arr
+        page.saveFav()
+    }
+    function unstar(type, slug) {
+        var arr = []
+        var key = page.keyOf(type, slug)
+        for (var i = 0; i < page.items.length; ++i)
+            if (page.items[i].key !== key) arr.push(page.items[i])
+        page.items = arr
+        page.saveFav()
+    }
+
+    // 收藏（带前置）：先把自己放进去，再异步解析 required 依赖
+    function collect(info, fid) {
+        if (!info || !info.slug) return
+        var type = info.type || "mod"
+        if (type === "datapack") return          // 数据包不进收藏
+        if (page.inFolder(type, info.slug, fid)) return
+        var arr = page.items.slice()
+        var key = page.keyOf(type, info.slug)
+        var idx = -1
+        for (var i = 0; i < arr.length; ++i) if (arr[i].key === key) { idx = i; break }
+        if (idx >= 0) {
+            var it = {}
+            for (var k in arr[idx]) it[k] = arr[idx][k]
+            it.folders = (it.folders || []).concat([fid])
+            arr[idx] = it
+        } else {
+            arr.push({
+                key: key, type: type, slug: info.slug,
+                source: info.source || "Modrinth",
+                title: info.title || info.slug,
+                zh: info.zh || "",
+                desc: info.desc || "",
+                icon: info.icon || "",
+                dl: info.dl || 0, date: info.date || "", ver: info.ver || "",
+                folders: [fid]
+            })
+        }
+        page.items = arr
+        page.saveFav()
+        if (type === "mod") page.beginDepResolve(info.slug, fid)
+    }
+
+    // ── 前置解析（只对 Mod）：版本 → required 依赖 → 逐个加入 → 递归 ──
+    property string depRootSlug: ""
+    property string depRootFolder: ""
+    property var depSlugs: []
+    function beginDepResolve(slug, fid) {
+        page.depRootSlug = slug
+        page.depRootFolder = fid
+        page.depAdded = []
+        page.depVisited = {}
+        page.depQueue = [slug]
+        page.depVisited[slug] = true
+        page.resolveNextDep()
+    }
+    function resolveNextDep() {
+        if (page.depQueue.length === 0) { page.finishDep(); return }
+        var slug = page.depQueue.shift()
+        page.depResolving = slug
+        var mc = page.instMc()
+        var loader = page.instLoader()
+        // 先拿版本，再拿该版本的依赖（后端没有「项目级依赖」直连，只能按版本解析）
+        page.b.fetchModVersions([slug])
+        page.depWaitSlug = slug
+        page.depWaitFolder = page.depRootFolder
+        page.depWaitMc = mc
+        page.depWaitLoader = loader
+    }
+    property string depResolving: ""
+    property string depWaitSlug: ""
+    property string depWaitFolder: ""
+    property string depWaitMc: ""
+    property string depWaitLoader: ""
+    property var depVersions: []
+    property var depDetails: ({})
+
+    function finishDep() {
+        if (page.depAdded.length === 0) return
+        var names = page.depAdded.slice(0, 3).join("、")
+        if (page.depAdded.length > 3) names += qsTr(" 等 %1 个").arg(page.depAdded.length)
+        if (page.toast) page.toast.show(qsTr("已一并收藏前置：%1").arg(names), 3600, "info")
+        page.depAdded = []
+    }
+
+    // 后端给的多值字段可能是数组也可能是单串（CF 那边是串），统一成数组
+    function listOf(v) {
+        if (!v) return []
+        if (typeof v === "string") return [v]
+        var out = []
+        for (var i = 0; i < v.length; ++i) out.push(String(v[i]))
+        return out
+    }
+
+    // 版本里挑「适配实例 + release→beta→alpha」
+    // 注意 vers 里放的是 details 的复合 key（gv|version_number），details[key] 才是版本详情。
+    function pickVersion(vers, details, mc, loader, type) {
+        var rank = { release: 3, beta: 2, alpha: 1 }
+        var best = null, bestRank = -1, bestDate = ""
+        for (var i = 0; i < (vers || []).length; ++i) {
+            var key = vers[i]
+            var d = details[key] || ({})
+            if (!d.url || !d.filename) continue
+            var gvs = page.listOf(d.game_versions)
+            if (gvs.length === 0 && d.game_version) gvs = [String(d.game_version)]
+            if (mc && mc.length > 0 && gvs.length > 0 && gvs.indexOf(mc) < 0) continue
+            if (type === "mod" && loader && loader.length > 0) {
+                var lds = page.listOf(d.loaders)
+                if (lds.length > 0 && lds.indexOf(loader) < 0) continue
+            }
+            var r = rank[String(d.version_type || "").toLowerCase()]
+            if (r === undefined) r = 3      // 类型缺失/罕见值时按 release 处理，别把能装的丢掉
+            var dt = String(d.date_published || "")
+            if (!best || r > bestRank || (r === bestRank && dt > bestDate)) {
+                best = {
+                    id: String(d.id || ""),                  // 兼容既有调用
+                    versionId: String(d.id || key),
+                    url: String(d.url),
+                    filename: String(d.filename),
+                    size: Number(d.size) || 0,
+                    sha1: String(d.sha1 || ""),
+                    version_number: String(d.version_number || ""),
+                    version_type: String(d.version_type || "release")
+                }
+                bestRank = r; bestDate = dt
+            }
+        }
+        return best
+    }
+
+    // ── 过滤与列表 ──
+    function matchesType(it, c) {
+        if (c === 0) return true
+        return page.catOf(it.type) === c
+    }
+    function visibleItems() {
+        var out = []
+        for (var i = 0; i < page.items.length; ++i) {
+            var it = page.items[i]
+            if (page.scope === "folder" && it.folders.indexOf(page.curFolder) < 0) continue
+            if (!page.matchesType(it, page.cat)) continue
+            if (page.srcFilter.length > 0 && it.source !== page.srcFilter) continue
+            if (page.query.length > 0) {
+                var q = page.query.toLowerCase()
+                var hay = (it.title + " " + (it.zh || "") + " " + (it.desc || "")).toLowerCase()
+                if (hay.indexOf(q) < 0) continue
+            }
+            out.push(it)
+        }
+        return out
+    }
+    readonly property var visList: page.visibleItems()
+    readonly property int pageCount: Math.max(1, Math.ceil(visList.length / pageSize))
+    property var pageList: []
+    function refreshPage() {
+        if (page.pageIdx > page.pageCount - 1) page.pageIdx = page.pageCount - 1
+        if (page.pageIdx < 0) page.pageIdx = 0
+        page.pageList = page.visList.slice(page.pageIdx * pageSize, page.pageIdx * pageSize + pageSize)
+    }
+    onVisListChanged: page.refreshPage()
+    onPageIdxChanged: page.refreshPage()
+
+    // ── 选中（Ctrl+A 全选当前筛选全集，跨页）──
+    function selCount() {
+        var n = 0
+        for (var k in page.selected) n++
+        return n
+    }
+    function selBreakdown() {
+        var m = 0, s = 0, r = 0
+        for (var k in page.selected) {
+            var t = String(k).split("|")[0]
+            if (t === "shader") s++
+            else if (t === "resourcepack") r++
+            else m++
+        }
+        return { mod: m, shader: s, pack: r }
+    }
+    function selectAllVisible() {
+        var m = {}
+        for (var i = 0; i < page.visList.length; ++i) m[page.visList[i].key] = true
+        page.selected = m
+    }
+    function toggleSelect(key) {
+        var m = {}
+        for (var k in page.selected) if (k !== key) m[k] = page.selected[k]
+        if (!page.selected[key]) m[key] = true
+        page.selected = m
+    }
+    function clearSel() { page.selected = ({}) }
+
+    // ── 实例 ──
+    function loadInstances() {
+        if (!page.b) return
+        var out = []
+        var list = page.b.versionList || []
+        for (var i = 0; i < list.length; ++i) {
+            var v = list[i]
+            if (!v || v.isModpack === true) continue
+            var gd = String(page.b.getVersionGameDir(v.id) || "").replace(/[\\/]+$/, "")
+            if (gd.length === 0) continue
+            out.push({
+                id: String(v.id || ""),
+                name: String(v.id || ""),
+                mc: String(v.mcVersion || ""),
+                loader: String(v.loaderType || ""),
+                gameDir: gd
+            })
+        }
+        page.instList = out
+        if (out.length > 0 && page.instId.length === 0) page.instId = out[0].id
+    }
+    function curInst() {
+        for (var i = 0; i < page.instList.length; ++i)
+            if (page.instList[i].id === page.instId) return page.instList[i]
+        return null
+    }
+    function instMc() { var t = page.curInst(); return t ? t.mc : "" }
+    function instLoader() { var t = page.curInst(); return t ? t.loader : "" }
+
+    // ══ 一键安装：严格串行，一个走完再走下一个 ══
+    function startInstall() {
+        if (page.installing) return
+        var t = page.curInst()
+        if (!t) { if (page.toast) page.toast.show(qsTr("先选一个实例"), 3000, "warning"); return }
+        var keys = []
+        for (var k in page.selected) keys.push(k)
+        if (keys.length === 0) { if (page.toast) page.toast.show(qsTr("先勾选要安装的项"), 3000, "warning"); return }
+        var jobs = []
+        for (var i = 0; i < keys.length; ++i) {
+            var it = null
+            for (var j = 0; j < page.items.length; ++j)
+                if (page.items[j].key === keys[i]) { it = page.items[j]; break }
+            if (it) jobs.push(it)
+        }
+        page.queue = jobs
+        page.results = []
+        page.installing = true
+        page.stageText = qsTr("准备中…")
+        page.runNext()
+    }
+
+    function runNext() {
+        if (page.queue.length === 0) { page.finishInstall(); return }
+        var it = page.queue.shift()
+        page.curJob = it
+        page.pendingVersions = []
+        page.pendingDetails = ({})
+        var done = page.results.length
+        page.stageText = qsTr("正在安装 %1/%2 · %3（%4）")
+            .arg(done + 1).arg(done + page.queue.length + 1)
+            .arg(it.title).arg(page.typeLabel(it.type))
+        // 统一走 Modrinth 的版本列表（CF 走 CF 适配层，当前仓库无 Key 时不在此列）
+        if (it.source === "CurseForge") {
+            if (it.type === "shader") page.b.fetchShaderVersionsCf(it.slug, page.instMc(), page.instLoader())
+            else if (it.type === "resourcepack") page.b.fetchResourcepackVersionsCf(it.slug, page.instMc(), "")
+            else page.b.fetchModVersionsCf(it.slug, page.instMc(), page.instLoader())
+        } else {
+            if (it.type === "shader") page.b.fetchShaderVersions([it.slug])
+            else if (it.type === "resourcepack") page.b.fetchResourcepackVersions([it.slug])
+            else page.b.fetchModVersions([it.slug])
+        }
+    }
+
+    property var pendingVersions: []
+    property var pendingDetails: ({})
+
+    function onVersionsForJob(slug, vers, details) {
+        if (!page.installing || !page.curJob || page.curJob.slug !== slug) return
+        page.pendingVersions = vers || []
+        page.pendingDetails = details || ({})
+        var f = page.pickVersion(page.pendingVersions, page.pendingDetails,
+                                 page.instMc(), page.instLoader(), page.curJob.type)
+        if (!f) {
+            page.results.push({ title: page.curJob.title, type: page.curJob.type, status: "skip_nover" })
+            Qt.callLater(page.runNext)
+            return
+        }
+        var inst = page.curInst()
+        var destDir = inst.gameDir + "/" + page.typeDir(page.curJob.type)
+        var destPath = destDir + "/" + f.filename
+        // 覆盖策略：先删同名旧文件，再走常规下载（后端查重就不会再拦）
+        if (page.b.dirExists(destPath)) page.b.removeFile(destPath)
+        page.pendingDownloadId = page.b.downloadModFile(String(f.url), destPath, String(f.filename),
+                                                        Number(f.size) || 0, String(f.sha1) || "")
+        page.pendingJobFile = f.filename
+    }
+    property string pendingJobFile: ""
+
+    function finishOne(status) {
+        if (page.curJob)
+            page.results.push({ title: page.curJob.title, type: page.curJob.type, status: status })
+        page.pendingDownloadId = -1
+        page.curJob = null
+        Qt.callLater(page.runNext)
+    }
+
+    function finishInstall() {
+        page.installing = false
+        page.stageText = ""
+        var ok = 0, skip = [], fail = []
+        for (var i = 0; i < page.results.length; ++i) {
+            var r = page.results[i]
+            if (r.status === "ok") ok++
+            else if (r.status === "fail") fail.push(r.title)
+            else skip.push(r)
+        }
+        var msg = qsTr("安装完成：成功 %1 项").arg(ok)
+        if (skip.length > 0) msg += qsTr("，跳过 %1 项").arg(skip.length)
+        if (fail.length > 0) msg += qsTr("，失败 %1 项").arg(fail.length)
+        if (page.toast) page.toast.show(msg, 5200, skip.length > 0 ? "warning" : "info")
+        page.skipList = skip
+        page.clearSel()
+        page.runReport = true
+    }
+    property var skipList: []
+    property bool runReport: false
+
+    // ── 信号：版本 / 下载 ──
+    Connections {
+        target: page.b
+        ignoreUnknownSignals: true
+
+        function onModVersionsPartial(slug, vers, details) {
+            if (page.installing) page.onVersionsForJob(slug, vers, details)
+            // 前置解析：拿到版本后按实例挑一个，再查它的 required 依赖
+            else if (page.depResolving === slug) {
+                var f = page.pickVersion(vers, details, page.depWaitMc, page.depWaitLoader, "mod")
+                if (!f || !f.id) { page.depResolving = ""; Qt.callLater(page.resolveNextDep); return }
+                page.b.fetchVersionDependencies(slug, String(f.id), page.depWaitMc, page.depWaitLoader)
+                page.depPendingVersionId = String(f.id)
+            }
+        }
+        function onShaderVersionsPartial(slug, vers, details) {
+            if (page.installing) page.onVersionsForJob(slug, vers, details)
+        }
+        function onResourcepackVersionsPartial(slug, vers, details) {
+            if (page.installing) page.onVersionsForJob(slug, vers, details)
+        }
+        function onVersionDependenciesResolved(versionId, deps) {
+            if (page.depResolving.length === 0) return
+            if (versionId !== page.depPendingVersionId) return
+            var slug = page.depResolving
+            page.depResolving = ""
+            var list = deps || []
+            for (var i = 0; i < list.length; ++i) {
+                var d = list[i]
+                if (String(d.dependency_type || "") !== "required") continue
+                var dslug = String(d.slug || d.project_id || "")
+                if (dslug.length === 0) continue
+                if (page.depVisited[dslug]) continue
+                page.depVisited[dslug] = true
+                // 已经在这个夹里放着 → 静默，不重复加、不提示
+                if (page.inFolder("mod", dslug, page.depRootFolder)) continue
+                page.addDepItem(dslug, d)
+                if (page.depQueue.length < 12) page.depQueue.push(dslug)
+            }
+            Qt.callLater(page.resolveNextDep)
+        }
+        function onModFileDownloadFinished(downloadId, success, filePath, displayName) {
+            if (page.installing && downloadId === page.pendingDownloadId) {
+                page.finishOne(success ? "ok" : "fail")
+            }
+        }
+        function onModFileDownloadFailed(downloadId, errorDetail, displayName) {
+            if (page.installing && downloadId === page.pendingDownloadId) page.finishOne("fail")
+        }
+        function onModFileDownloadSkipped(downloadId, filePath, reason, displayName) {
+            // 覆盖模式下已经先删过旧文件，走到这里是竞态（又被别人写回来了）：按成功计
+            if (page.installing && downloadId === page.pendingDownloadId) page.finishOne("ok")
+        }
+    }
+    property string depPendingVersionId: ""
+
+    function addDepItem(slug, d) {
+        var arr = page.items.slice()
+        var key = page.keyOf("mod", slug)
+        for (var i = 0; i < arr.length; ++i) {
+            if (arr[i].key === key) {
+                var it0 = {}
+                for (var k0 in arr[i]) it0[k0] = arr[i][k0]
+                if (it0.folders.indexOf(page.depRootFolder) < 0)
+                    it0.folders = it0.folders.concat([page.depRootFolder])
+                arr[i] = it0
+                page.items = arr
+                page.saveFav()
+                return
+            }
+        }
+        arr.push({
+            key: key, type: "mod", slug: slug,
+            source: "Modrinth",
+            title: String(d.title || slug),
+            zh: "", desc: "",
+            icon: String(d.icon_url || ""),
+            dl: 0, date: "", ver: String(d.version_number || ""),
+            folders: [page.depRootFolder]
+        })
+        page.items = arr
+        page.saveFav()
+        page.depAdded.push(String(d.title || slug))
+    }
+
+    // ══════════ UI ══════════
+    Rectangle { anchors.fill: parent; color: Theme.bg }
+
+    Column {
+        anchors.fill: parent
+        spacing: 0
+
+        // ── 顶栏（整条横跨）──
+        Item {
+            id: topBar
+            width: parent.width
+            height: page.topH
+            Rectangle {
+                anchors.left: parent.left; anchors.right: parent.right
+                anchors.bottom: parent.bottom; height: 1; color: Theme.line
+            }
+            // 无边框窗口拖动
+            MouseArea {
+                anchors.fill: parent
+                onPressed: (m) => { if (page.b) page.b.beginWindowMove() }
+            }
+
+            Row {
+                anchors.left: parent.left
+                anchors.leftMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                height: 32
+                spacing: 10
+
+                Rectangle {
+                    width: backRow.width + 20; height: 32; radius: Theme.rSm
+                    color: backHover.containsMouse ? Theme.bgHover : "transparent"
+                    border.width: 1; border.color: Theme.line2
+                    Row {
+                        id: backRow
+                        anchors.centerIn: parent
+                        spacing: 6
+                        SIcon { name: "arrow-left"; size: 14; color: Theme.fg }
+                        Text {
+                            text: qsTr("返回")
+                            color: Theme.fg
+                            font.family: Theme.fontFamily; font.pixelSize: 12
+                        }
+                    }
+                    MouseArea {
+                        id: backHover
+                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (page.scope === "all") { page.scope = "folder"; page.pageIdx = 0; page.clearSel() }
+                            else page.close()
+                        }
+                    }
+                }
+
+                Text {
+                    text: page.scope === "all" ? qsTr("所有") : qsTr("收藏")
+                    height: parent.height
+                    verticalAlignment: Text.AlignVCenter
+                    color: Theme.fg; font.family: Theme.fontFamily
+                    font.pixelSize: 19; font.weight: Font.Bold
+                }
+                Text {
+                    text: page.scope === "all"
+                          ? qsTr("全部收藏夹 · %1 项").arg(page.items.length)
+                          : qsTr("%1 · %2 项").arg(page.folderName(page.curFolder)).arg(page.countOf(page.curFolder))
+                    height: parent.height
+                    verticalAlignment: Text.AlignVCenter
+                    color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 11
+                }
+                Row {
+                    spacing: 1
+                    Repeater {
+                        model: page.catTabs
+                        Rectangle {
+                            width: t1.width + 20; height: 28; radius: Theme.rSm
+                            color: page.cat === modelData.key ? Theme.bgHover : "transparent"
+                            Text {
+                                id: t1
+                                anchors.centerIn: parent
+                                text: modelData.label
+                                color: page.cat === modelData.key ? Theme.fg : Theme.fg3
+                                font.family: Theme.fontFamily; font.pixelSize: 13
+                                font.weight: page.cat === modelData.key ? Font.DemiBold : Font.Normal
+                            }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: { page.cat = modelData.key; page.pageIdx = 0; page.clearSel() }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 搜索
+            Rectangle {
+                id: searchBox
+                width: 200; height: 34; radius: Theme.rSm
+                anchors.right: winRow.left; anchors.rightMargin: 12
+                color: Theme.bgInput
+                border.width: 1
+                border.color: searchInput.activeFocus ? Theme.line3 : Theme.line
+                Row {
+                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                    spacing: 7
+                    Item {
+                        width: 14; height: parent.height
+                        SIcon { anchors.centerIn: parent; name: "search"; size: 14; color: Theme.fg4 }
+                    }
+                    TextInput {
+                        id: searchInput
+                        width: parent.width - 26
+                        height: parent.height
+                        verticalAlignment: TextInput.AlignVCenter
+                        color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: 12
+                        selectionColor: Theme.accentSoft; selectedTextColor: Theme.fg
+                        onTextChanged: { page.query = text; page.pageIdx = 0 }
+                        onActiveFocusChanged: page.inputFocused = activeFocus
+                        Text {
+                            visible: searchInput.text.length === 0
+                            text: qsTr("搜索收藏")
+                            color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 12
+                        }
+                    }
+                }
+            }
+
+            Row {
+                id: winRow
+                anchors.right: parent.right; anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                SWindowButton {
+                    iconName: "minus"; hostWindow: Window.window
+                    onClicked: if (Window.window) Window.window.showMinimized()
+                }
+                SWindowButton {
+                    iconName: "box"; hostWindow: Window.window
+                    onClicked: {
+                        var w = Window.window
+                        if (!w) return
+                        if (w.visibility === Window.Maximized) w.showNormal(); else w.showMaximized()
+                    }
+                }
+                SWindowButton {
+                    iconName: "x"; danger: true; hostWindow: Window.window
+                    onClicked: if (Window.window) Window.window.close()
+                }
+            }
+        }
+
+        // ── 左栏 + 内容 ──
+        Item {
+            width: parent.width
+            height: parent.height - page.topH
+
+            // 收藏夹栏
+            Item {
+                id: sideCol
+                width: page.scope === "all" ? 0 : page.sideW
+                height: parent.height
+                visible: page.scope !== "all"
+                clip: true
+                Rectangle {
+                    anchors.right: parent.right; width: 1; height: parent.height; color: Theme.line
+                }
+                Column {
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.top: parent.top; anchors.topMargin: 12
+                    anchors.margins: 10
+                    spacing: 3
+                    Repeater {
+                        model: page.folders
+                        Rectangle {
+                            width: sideCol.width - 20; height: 40; radius: Theme.rSm
+                            color: page.curFolder === modelData.id && page.scope === "folder"
+                                   ? Theme.bgHover : "transparent"
+                            Row {
+                                anchors.left: parent.left; anchors.leftMargin: 11
+                                anchors.right: parent.right; anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 20
+                                spacing: 10
+                                Item {
+                                    width: 16; height: parent.height
+                                    SIcon {
+                                        anchors.centerIn: parent
+                                        name: modelData.locked ? "star" : "folder"
+                                        size: 16
+                                        color: modelData.locked ? "#f5c542" : Theme.fg3
+                                    }
+                                }
+                                Text {
+                                    width: parent.width - 52
+                                    height: parent.height
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: modelData.name
+                                    color: page.curFolder === modelData.id ? Theme.fg : Theme.fg2
+                                    font.family: Theme.fontFamily; font.pixelSize: 13
+                                    elide: Text.ElideRight
+                                }
+                                Text {
+                                    height: parent.height
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: page.countOf(modelData.id)
+                                    color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 11
+                                }
+                            }
+                            MouseArea {
+                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    page.scope = "folder"
+                                    page.curFolder = modelData.id
+                                    page.pageIdx = 0
+                                    page.clearSel()
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: sideCol.width - 20; height: 36; radius: Theme.rSm
+                        color: "transparent"
+                        border.width: 1; border.color: Theme.line2
+                        Row {
+                            anchors.centerIn: parent; spacing: 6
+                            SIcon { name: "plus"; size: 13; color: Theme.fg3 }
+                            Text {
+                                text: qsTr("新建收藏夹")
+                                color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 12
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                            onClicked: page.openNewFolder()
+                        }
+                    }
+                }
+            }
+
+            // 内容区
+            Item {
+                anchors.left: sideCol.right
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+
+                Column {
+                    anchors.fill: parent
+                    spacing: 0
+
+                    // 来源筛选行
+                    Item {
+                        width: parent.width; height: 44
+                        Row {
+                            anchors.left: parent.left; anchors.leftMargin: page.padH
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 6
+                            Repeater {
+                                model: page.srcChips
+                                Rectangle {
+                                    height: 28; radius: 14
+                                    width: lbl.width + 24
+                                    color: page.srcFilter === modelData ? Theme.bgHover : Theme.bgCard2
+                                    Text {
+                                        id: lbl
+                                        anchors.centerIn: parent
+                                        text: modelData.length === 0 ? qsTr("全部来源") : modelData
+                                        color: page.srcFilter === modelData ? Theme.fg : Theme.fg3
+                                        font.family: Theme.fontFamily; font.pixelSize: 12
+                                    }
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: { page.srcFilter = modelData; page.pageIdx = 0 }
+                                    }
+                                }
+                            }
+                        }
+                        Row {
+                            anchors.right: parent.right; anchors.rightMargin: page.padH
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 6
+                            Rectangle {
+                                height: 28; radius: 14; width: 96
+                                color: "transparent"; border.width: 1; border.color: Theme.line2
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: qsTr("全部加载器")
+                                    color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 12
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: if (page.toast) page.toast.show(qsTr("按实例加载器筛选"), 2600, "info")
+                                }
+                            }
+                            Rectangle {
+                                height: 28; radius: 14; width: 84
+                                color: "transparent"; border.width: 1; border.color: Theme.line2
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: qsTr("全部环境")
+                                    color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 12
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: if (page.toast) page.toast.show(qsTr("环境筛选随后接入"), 2600, "info")
+                                }
+                            }
+                            Rectangle {
+                                height: 28; radius: 14; width: 52; color: "transparent"
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: qsTr("重置")
+                                    color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 12
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        page.srcFilter = ""; page.query = ""; page.cat = 0
+                                        searchInput.text = ""; page.pageIdx = 0
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                height: 28; radius: 14; visible: page.scope !== "all"
+                                width: allRow.width + 22; color: Theme.accentSoft
+                                Row {
+                                    id: allRow
+                                    anchors.centerIn: parent; spacing: 5
+                                    Text {
+                                        text: qsTr("所有收藏夹")
+                                        color: Theme.accentText; font.family: Theme.fontFamily; font.pixelSize: 12
+                                    }
+                                    SIcon { name: "arrow-left"; size: 12; color: Theme.accentText; rotation: 180 }
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: { page.scope = "all"; page.pageIdx = 0; page.clearSel() }
+                                }
+                            }
+                        }
+                    }
+
+                    // 卡片网格
+                    Item {
+                        width: parent.width
+                        height: parent.height - 44 - 52
+                        clip: true
+
+                        GridView {
+                            id: grid
+                            anchors.fill: parent
+                            anchors.leftMargin: page.padH
+                            anchors.rightMargin: page.padH
+                            anchors.topMargin: 4
+                            cellWidth: (width + 14) / 3
+                            cellHeight: 138
+                            model: page.pageList
+                            boundsBehavior: Flickable.StopAtBounds
+
+                            delegate: Rectangle {
+                                required property var modelData
+                                readonly property bool sel: !!page.selected[modelData.key]
+                                width: grid.cellWidth - 14
+                                height: 124
+                                radius: Theme.rMd
+                                color: sel ? Theme.bgHover : Theme.bgCard
+                                border.width: 1
+                                border.color: sel ? Theme.accent : Theme.line
+
+                                // 选中框
+                                Rectangle {
+                                    x: 8; y: 8; width: 16; height: 16; radius: 4
+                                    visible: sel || hov.containsMouse
+                                    color: sel ? Theme.accent : "transparent"
+                                    border.width: 1.5
+                                    border.color: sel ? Theme.accent : Theme.line3
+                                    SIcon {
+                                        anchors.centerIn: parent; name: "check"; size: 10
+                                        color: Theme.accentFg; visible: sel
+                                    }
+                                }
+
+                                Column {
+                                    anchors.fill: parent
+                                    anchors.margins: 12
+                                    anchors.leftMargin: 30
+                                    spacing: 6
+
+                                    Row {
+                                        width: parent.width
+                                        spacing: 10
+                                        Rectangle {
+                                            width: 38; height: 38; radius: 8
+                                            color: Theme.bgCard2
+                                            clip: true
+                                            Image {
+                                                anchors.fill: parent
+                                                source: modelData.icon
+                                                fillMode: Image.PreserveAspectCrop
+                                                asynchronous: true
+                                                visible: String(modelData.icon || "").length > 0
+                                            }
+                                            Text {
+                                                anchors.centerIn: parent
+                                                visible: String(modelData.icon || "").length === 0
+                                                text: String(modelData.title || "?").substring(0, 2)
+                                                color: Theme.fg3; font.family: Theme.fontFamily
+                                                font.pixelSize: 12; font.weight: Font.DemiBold
+                                            }
+                                        }
+                                        Column {
+                                            width: parent.width - 96
+                                            spacing: 1
+                                            Text {
+                                                width: parent.width
+                                                text: modelData.zh && modelData.zh.length > 0 ? modelData.zh : modelData.title
+                                                color: Theme.fg; font.family: Theme.fontFamily
+                                                font.pixelSize: 13; font.weight: Font.DemiBold
+                                                elide: Text.ElideRight
+                                            }
+                                            Text {
+                                                width: parent.width
+                                                text: modelData.title
+                                                color: Theme.fg4; font.family: Theme.fontFamily
+                                                font.pixelSize: 11; elide: Text.ElideRight
+                                                visible: text.length > 0 && text !== modelData.zh
+                                            }
+                                        }
+                                        // 星标
+                                        Item {
+                                            width: 24; height: 24
+                                            SIcon {
+                                                anchors.centerIn: parent
+                                                name: "star"; size: 15
+                                                color: "#f5c542"
+                                            }
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    page.unstar(modelData.type, modelData.slug)
+                                                    if (page.toast) page.toast.show(qsTr("已取消收藏 %1").arg(modelData.title), 2600, "info")
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        width: parent.width
+                                        height: 34
+                                        text: modelData.desc || ""
+                                        color: Theme.fg3; font.family: Theme.fontFamily
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                        maximumLineCount: 2; elide: Text.ElideRight
+                                    }
+
+                                    Item {
+                                        width: parent.width; height: 14
+                                        Text {
+                                            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                            text: modelData.date || ""
+                                            color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 11
+                                        }
+                                        Text {
+                                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                            text: modelData.source === "CurseForge" ? "CurseForge" : "Modrinth"
+                                            color: modelData.source === "CurseForge" ? Theme.warn : Theme.ok
+                                            font.family: Theme.fontFamily; font.pixelSize: 10
+                                        }
+                                        Text {
+                                            anchors.centerIn: parent
+                                            anchors.horizontalCenterOffset: -20
+                                            text: page.typeLabel(modelData.type)
+                                            color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 10
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: hov
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: page.toggleSelect(modelData.key)
+                                }
+                            }
+                        }
+
+                        // 空状态
+                        Column {
+                            anchors.centerIn: parent
+                            width: 360
+                            spacing: 8
+                            visible: page.visList.length === 0
+                            Text {
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                text: page.items.length === 0 ? qsTr("收藏夹还是空的")
+                                                              : qsTr("没有匹配的结果")
+                                color: Theme.fg2; font.family: Theme.fontFamily; font.pixelSize: 13
+                            }
+                            Text {
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                text: page.items.length === 0
+                                      ? qsTr("在资源库里点卡片右上角的星标即可收藏")
+                                      : qsTr("换个关键词，或把来源切回全部来源")
+                                color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 11
+                            }
+                        }
+                    }
+
+                    // 底部：实例 / 一键安装 / 分页
+                    Item {
+                        width: parent.width; height: 52
+                        Rectangle {
+                            anchors.top: parent.top; width: parent.width; height: 1; color: Theme.line
+                        }
+                        Row {
+                            anchors.left: parent.left; anchors.leftMargin: page.padH
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: 30
+                            spacing: 8
+
+                            Rectangle {
+                                height: 30; radius: Theme.rSm; width: instRow.width + 20
+                                color: Theme.bgCard2; border.width: 1; border.color: Theme.line2
+                                Row {
+                                    id: instRow
+                                    anchors.centerIn: parent; spacing: 7
+                                    SIcon { name: "box"; size: 13; color: Theme.fg3 }
+                                    Text {
+                                        text: {
+                                            var t = page.curInst()
+                                            return t ? (t.name + "  " + (t.loader.length > 0 ? t.loader : qsTr("原版")))
+                                                     : qsTr("未选实例")
+                                        }
+                                        color: Theme.fg2; font.family: Theme.fontFamily; font.pixelSize: 12
+                                    }
+                                    SIcon { name: "chevron-down"; size: 12; color: Theme.fg4 }
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: instPopup.open()
+                                }
+                            }
+
+                            Rectangle {
+                                height: 30; radius: Theme.rSm; width: page.installing ? 150 : instBtnTxt.width + 26
+                                color: page.installing ? Theme.accentSoft : Theme.accent
+                                Text {
+                                    id: instBtnTxt
+                                    anchors.centerIn: parent
+                                    text: page.installing ? page.stageText
+                                                          : qsTr("一键安装到选中实例%1")
+                                                            .arg(page.selCount() > 0 ? "（" + page.selCount() + "）" : "")
+                                    color: page.installing ? Theme.accentText : Theme.accentFg
+                                    font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold
+                                    elide: Text.ElideRight
+                                    width: Math.min(implicitWidth, 240)
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    enabled: !page.installing
+                                    onClicked: page.startInstall()
+                                }
+                            }
+                        }
+
+                        Row {
+                            anchors.right: parent.right; anchors.rightMargin: page.padH
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: 28
+                            spacing: 6
+                            Text {
+                                height: parent.height
+                                verticalAlignment: Text.AlignVCenter
+                                text: (page.pageIdx + 1) + " / " + page.pageCount
+                                color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 12
+                            }
+                            Rectangle {
+                                width: 62; height: 28; radius: Theme.rSm
+                                color: Theme.bgCard2
+                                opacity: page.pageIdx <= 0 ? 0.4 : 1
+                                Text {
+                                    anchors.centerIn: parent; text: qsTr("上一页")
+                                    color: Theme.fg2; font.family: Theme.fontFamily; font.pixelSize: 12
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: if (page.pageIdx > 0) page.pageIdx--
+                                }
+                            }
+                            Rectangle {
+                                width: 62; height: 28; radius: Theme.rSm
+                                color: Theme.bgCard2
+                                opacity: page.pageIdx >= page.pageCount - 1 ? 0.4 : 1
+                                Text {
+                                    anchors.centerIn: parent; text: qsTr("下一页")
+                                    color: Theme.fg2; font.family: Theme.fontFamily; font.pixelSize: 12
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: if (page.pageIdx < page.pageCount - 1) page.pageIdx++
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ── 批量条 ──
+    Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 72
+        width: batchRow.width + 20; height: 44; radius: Theme.rMd
+        color: Theme.bgRaised
+        border.width: 1; border.color: Theme.line2
+        visible: page.selCount() > 0
+        Row {
+            id: batchRow
+            anchors.centerIn: parent
+            height: 28
+            spacing: 8
+            Text {
+                height: parent.height
+                verticalAlignment: Text.AlignVCenter
+                text: {
+                    var bd = page.selBreakdown()
+                    var parts = []
+                    if (bd.mod > 0) parts.push("Mod " + bd.mod)
+                    if (bd.shader > 0) parts.push(qsTr("光影") + " " + bd.shader)
+                    if (bd.pack > 0) parts.push(qsTr("资源包") + " " + bd.pack)
+                    return qsTr("已选 %1 项（%2）").arg(page.selCount()).arg(parts.join(" · "))
+                }
+                color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: 12
+            }
+            Rectangle {
+                width: 1; height: 20; color: Theme.line2
+            }
+            Rectangle {
+                height: 28; radius: Theme.rSm; width: biTxt.width + 20; color: Theme.accent
+                Text {
+                    id: biTxt
+                    anchors.centerIn: parent; text: qsTr("安装到实例")
+                    color: Theme.accentFg; font.family: Theme.fontFamily; font.pixelSize: 12
+                }
+                MouseArea {
+                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                    onClicked: page.startInstall()
+                }
+            }
+            Rectangle {
+                height: 28; radius: Theme.rSm; width: buTxt.width + 20; color: Theme.bgCard
+                Text {
+                    id: buTxt
+                    anchors.centerIn: parent; text: qsTr("取消收藏")
+                    color: Theme.fg2; font.family: Theme.fontFamily; font.pixelSize: 12
+                }
+                MouseArea {
+                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        var keys = []
+                        for (var k in page.selected) keys.push(k)
+                        var arr = []
+                        for (var i = 0; i < page.items.length; ++i)
+                            if (keys.indexOf(page.items[i].key) < 0) arr.push(page.items[i])
+                        page.items = arr
+                        page.saveFav()
+                        page.clearSel()
+                    }
+                }
+            }
+            Rectangle {
+                height: 28; radius: Theme.rSm; width: bcTxt.width + 20; color: Theme.bgCard
+                Text {
+                    id: bcTxt
+                    anchors.centerIn: parent; text: qsTr("取消选择")
+                    color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 12
+                }
+                MouseArea {
+                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                    onClicked: page.clearSel()
+                }
+            }
+        }
+    }
+
+    // ── 实例选择 ──
+    Popup {
+        id: instPopup
+        width: 240; padding: 6
+        anchors.centerIn: parent
+        background: Rectangle {
+            color: Theme.bgRaised; radius: Theme.rMd
+            border.width: 1; border.color: Theme.line2
+        }
+        contentItem: Column {
+            spacing: 2
+            Repeater {
+                model: page.instList
+                Rectangle {
+                    width: instPopup.width - 12; height: 34; radius: Theme.rSm
+                    color: page.instId === modelData.id ? Theme.bgHover : "transparent"
+                    Text {
+                        anchors.left: parent.left; anchors.leftMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.name + (modelData.mc.length > 0 ? "  " + modelData.mc : "")
+                        color: page.instId === modelData.id ? Theme.fg : Theme.fg2
+                        font.family: Theme.fontFamily; font.pixelSize: 12
+                    }
+                    MouseArea {
+                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                        onClicked: { page.instId = modelData.id; instPopup.close() }
+                    }
+                }
+            }
+            Text {
+                visible: page.instList.length === 0
+                text: qsTr("还没有可用的实例")
+                color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 12
+            }
+        }
+        onOpened: page.loadInstances()
+    }
+
+    // ── 新建收藏夹 ──
+    property bool newFolderOpen: false
+    function openNewFolder() { page.newFolderOpen = true; folderInput.text = "" }
+    Popup {
+        id: folderPopup
+        visible: page.newFolderOpen
+        width: 320; padding: 16
+        anchors.centerIn: parent
+        modal: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onClosed: page.newFolderOpen = false
+        background: Rectangle {
+            color: Theme.bgRaised; radius: Theme.rMd
+            border.width: 1; border.color: Theme.line2
+        }
+        contentItem: Column {
+            spacing: 10
+            Text {
+                text: qsTr("新建收藏夹")
+                color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: 14; font.weight: Font.DemiBold
+            }
+            Rectangle {
+                width: parent.width; height: 34; radius: Theme.rSm
+                color: Theme.bgInput; border.width: 1; border.color: Theme.line
+                TextInput {
+                    id: folderInput
+                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: 13
+                    selectionColor: Theme.accentSoft; selectedTextColor: Theme.fg
+                }
+            }
+            Row {
+                width: parent.width
+                spacing: 8
+                Item { width: parent.width - 160; height: 1 }
+                Rectangle {
+                    width: 68; height: 30; radius: Theme.rSm; color: Theme.bgCard
+                    Text {
+                        anchors.centerIn: parent; text: qsTr("取消")
+                        color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 12
+                    }
+                    MouseArea {
+                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                        onClicked: folderPopup.close()
+                    }
+                }
+                Rectangle {
+                    width: 68; height: 30; radius: Theme.rSm; color: Theme.accent
+                    Text {
+                        anchors.centerIn: parent; text: qsTr("创建")
+                        color: Theme.accentFg; font.family: Theme.fontFamily; font.pixelSize: 12
+                    }
+                    MouseArea {
+                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            var name = folderInput.text.trim()
+                            if (name.length === 0) return
+                            var fs = page.folders.slice()
+                            fs.push({ id: "f" + Date.now(), name: name, color: "#98a1ae", locked: false })
+                            page.folders = fs
+                            page.saveFav()
+                            folderPopup.close()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Ctrl+A：全选当前筛选结果（跨页）；输入框聚焦时让 TextInput 自己处理
+    Shortcut {
+        sequence: "Ctrl+A"
+        enabled: !page.inputFocused
+        onActivated: page.selectAllVisible()
+    }
+    Shortcut {
+        sequence: "Esc"
+        enabled: !page.inputFocused
+        onActivated: page.clearSel()
+    }
+
+    // 页面显示时刷新实例列表
+    function refreshOnShow() {
+        page.loadFav()
+        page.loadInstances()
+        page.refreshPage()
+    }
+}

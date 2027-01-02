@@ -1022,6 +1022,14 @@ public:
     /// 那正是「资源下载默认落在系统下载目录」的老毛病。
     Q_INVOKABLE bool dirExists(const QString &path) const;
 
+    // MCQMH: 收藏夹数据。结构由 QML 定义（folders / items / assign），C++ 只负责
+    // 按 QSettings 落盘，避免为一个纯界面功能再派生一套 QAbstractListModel。
+    Q_INVOKABLE QString favoritesJson() const;
+    Q_INVOKABLE void setFavoritesJson(const QString &json);
+    /// MCQMH: 删单个文件（一键安装按「覆盖」策略，落盘前先把同名旧文件删掉）。
+    /// 文件本就不存在时返回 true —— 覆盖语义下「没有旧文件」不是失败。
+    Q_INVOKABLE bool removeFile(const QString &path);
+
     Q_INVOKABLE QString resolveIconUrl(const QString &url);
 
 

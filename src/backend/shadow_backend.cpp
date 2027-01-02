@@ -2617,6 +2617,35 @@ bool ShadowBackend::dirExists(const QString &path) const
     return !path.isEmpty() && QDir(path).exists();
 }
 
+// MCQMH: 收藏夹持久化。整体存成一串 JSON 放 QSettings：
+// 收藏夹是纯界面侧的概念（默认夹 + 用户自建夹 + 一个项可属多夹），
+// 用 QAbstractListModel 反而要在 C++ 里再复制一遍增删改逻辑，QML 侧每次改动都得
+// 走一遍 model → 序列化，得不偿失。这里只做「读回原字符串 / 写回原字符串」。
+QString ShadowBackend::favoritesJson() const
+{
+    QSettings s(QCoreApplication::organizationName(), QCoreApplication::applicationName());
+    return s.value(QStringLiteral("favorites/v1")).toString();
+}
+
+void ShadowBackend::setFavoritesJson(const QString &json)
+{
+    QSettings s(QCoreApplication::organizationName(), QCoreApplication::applicationName());
+    s.setValue(QStringLiteral("favorites/v1"), json);
+    s.sync();
+}
+
+bool ShadowBackend::removeFile(const QString &path)
+{
+    if (path.isEmpty())
+        return false;
+    const QFileInfo fi(path);
+    if (!fi.exists())
+        return true;
+    // dirExists 只回答「目录在不在」，删文件走 QFile::remove：
+    // 失败（占用/权限）时返回 false，由 QML 决定是放弃覆盖还是照样写新文件。
+    return QFile::remove(fi.absoluteFilePath());
+}
+
 QString ShadowBackend::resolveIconUrl(const QString &url)
 {
     return m_fetchEngine ? m_fetchEngine->iconLocalPath(url) : url;

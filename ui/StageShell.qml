@@ -421,6 +421,7 @@ Item {
         if (root.versionsOpen)  { root.versionsOpen  = false; return true }
         if (root.resDetailOpen) { root.resDetailOpen = false; return true }
         if (root.accountOpen)   { root.accountOpen   = false; return true }
+        if (root.favoritesOpen) { root.favoritesOpen = false; sideBar.currentKey = "launch"; return true }
         return false
     }
     Keys.onEscapePressed: function(event) {
@@ -450,6 +451,8 @@ Item {
     property bool downloadOpen: false
     // 下载进度：独立页面（不再借用 DownloadPage 的 mode=2 视图）
     property bool progressOpen: false
+    // MCQMH: 收藏页（侧栏常驻，页面自绘顶栏 + 收藏夹栏；「所有」二级页在页内自管）
+    property bool favoritesOpen: false
     // 联机：与下载页同一套宿主（侧栏常驻、页面自绘标题），不是全屏页
     property bool multiplayerOpen: false
     // 帮助文档：官网的 VitePress 站点。启动器不内嵌，直接开系统浏览器 ——
@@ -829,6 +832,8 @@ Item {
         progressNeedsAttention: root.modpackNeedsSelection
         // 点击侧栏"下载"进下载页；点其它主项离开（侧栏常驻，页面内不需要返回键）
         onNavActivated: (key) => {
+            // MCQMH: 除「收藏」外的任何导航都先收起收藏页 —— 各分支不必逐个处理
+            if (key !== "favorites") root.favoritesOpen = false
             // key 是稳定标识（launch/download/multiplayer/settings/progress/help/sponsor），
             // 不是显示文案 —— 文案翻译后这些判断不能跟着变。
             if (key === "download") {
@@ -845,6 +850,15 @@ Item {
                 root.downloadOpen = false
                 root.multiplayerOpen = false
                 sideBar.currentKey = "progress"
+            } else if (key === "favorites") {
+                // MCQMH: 收藏页（侧栏常驻）
+                root.prefsOpen = false
+                root.downloadOpen = false
+                root.progressOpen = false
+                root.multiplayerOpen = false
+                root.favoritesOpen = true
+                if (favoritesPage) favoritesPage.refreshOnShow()
+                sideBar.currentKey = "favorites"
             } else if (key === "multiplayer") {
                 // 联机页：与下载页同级，侧栏常驻
                 root.prefsOpen = false
@@ -1292,6 +1306,46 @@ Item {
             anchors.fill: parent
             toast: toastHost
         }
+        }
+    }
+
+    // MCQMH: 收藏页（与联机页同一套宿主：侧栏常驻，页面自绘顶栏与收藏夹栏）
+    Item {
+        id: favoritesHost
+        anchors.left: sideBar.right
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        visible: root.favoritesOpen
+        clip: true
+        Rectangle { anchors.fill: parent; color: Theme.bg }
+        Item {
+            id: favoritesSurface
+            anchors.fill: parent
+            // 收起态就是出厂位置；打开时由 state 归位（与联机页同一套，不写离开过渡）
+            x: 24
+            scale: 0.988
+            states: State {
+                name: "shown"
+                when: root.favoritesOpen
+                PropertyChanges { target: favoritesSurface; x: 0; scale: 1 }
+            }
+            transitions: Transition {
+                to: "shown"
+                ParallelAnimation {
+                    NumberAnimation { target: favoritesSurface; property: "x"; duration: Theme.durPage; easing.type: Theme.easeEnter }
+                    NumberAnimation { target: favoritesSurface; property: "scale"; duration: Theme.durPage; easing.type: Theme.easeEnter }
+                }
+            }
+            FavoritesPage {
+                id: favoritesPage
+                anchors.fill: parent
+                toast: toastHost
+                onClose: {
+                    root.favoritesOpen = false
+                    sideBar.currentKey = "launch"
+                }
+            }
         }
     }
 
