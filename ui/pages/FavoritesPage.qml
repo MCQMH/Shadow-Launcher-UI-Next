@@ -350,34 +350,58 @@ Item {
     }
     function visibleItems() {
         var out = []
-        for (var i = 0; i < page.items.length; ++i) {
-            var it = page.items[i]
-            if (page.scope === "folder" && it.folders.indexOf(page.curFolder) < 0) continue
-            if (!page.matchesType(it, page.cat)) continue
-            if (page.srcFilter.length > 0 && it.source !== page.srcFilter) continue
-            if (!page.passesLoader(it)) continue
-            if (!page.passesEnv(it)) continue
-            if (page.query.length > 0) {
-                var q = page.query.toLowerCase()
-                var hay = (it.title + " " + (it.zh || "") + " " + (it.desc || "")).toLowerCase()
-                if (hay.indexOf(q) < 0) continue
+        var list = page.items || []
+        for (var i = 0; i < list.length; ++i) {
+            var it = list[i]
+            if (!it) continue
+            // 每一条单独兜住：一条数据畸形（老版本写下的缺字段条目）不该让整页变空白 ——
+            // 之前这里抛一次异常，visList 就永远是 undefined，表现是「明明 11 项、卡片区全黑」。
+            try {
+                if (page.scope === "folder" && (it.folders || []).indexOf(page.curFolder) < 0) continue
+                if (!page.matchesType(it, page.cat)) continue
+                if (page.srcFilter.length > 0 && it.source !== page.srcFilter) continue
+                if (!page.passesLoader(it)) continue
+                if (!page.passesEnv(it)) continue
+                if (page.query.length > 0) {
+                    var q = page.query.toLowerCase()
+                    var hay = (String(it.title || "") + " " + (it.zh || "") + " " + (it.desc || "")).toLowerCase()
+                    if (hay.indexOf(q) < 0) continue
+                }
+                out.push(it)
+            } catch (e) {
+                console.warn("[收藏页] 跳过无法显示的一条收藏：" + e)
             }
-            out.push(it)
         }
         return out
     }
     readonly property var visList: page.visibleItems()
-    readonly property int pageCount: Math.max(1, Math.ceil(visList.length / pageSize))
-    property var pageList: []
-    function refreshPage() {
-        if (page.pageIdx > page.pageCount - 1) page.pageIdx = page.pageCount - 1
-        if (page.pageIdx < 0) page.pageIdx = 0
-        page.pageList = page.visList.slice(page.pageIdx * pageSize, page.pageIdx * pageSize + pageSize)
+    readonly property int pageCount: {
+        // 每个数都要自己兜住：这里任何一个 NaN 都会让 int 属性落回 0，
+        // 界面上就会显示成「1 / 0」并且一页都切不出来。
+        var n = page.pageSize
+        if (!(n > 0)) n = 9
+        var len = 0
+        var list = page.visList
+        if (list && list.length !== undefined) len = Number(list.length)
+        if (!(len > 0)) return 1
+        return Math.max(1, Math.ceil(len / n))
     }
-    onVisListChanged: page.refreshPage()
-    onPageIdxChanged: page.refreshPage()
-    // 列数一变，每页条数跟着变（3 列 9 个 / 4 列 12 个），必须重切当前页
-    onPageSizeChanged: page.refreshPage()
+    // 当前页内容：纯派生。
+    // 以前这里是「property var pageList + refreshPage() 手动回填」，只在
+    // visList / pageIdx / pageSize 变化时才写一次；一旦首帧三者都没变化（或回填时
+    // visList 还没算出来），pageList 就永远是空数组 —— 卡片区一片黑、分页显示 1 / 0，
+    // 而页头照样写着「11 项」。改成派生后没有这种时序问题。
+    readonly property var pageList: {
+        var n = page.pageSize
+        if (!(n > 0)) n = 9
+        var idx = Math.max(0, page.pageIdx)
+        var start = idx * n
+        var list = page.visList
+        if (!list || list.length === undefined) return []
+        return list.slice(start, start + n)
+    }
+    // 数据变少 / 每页条数变多时，把越界的页码夹回最后一页
+    onPageCountChanged: if (page.pageIdx > page.pageCount - 1) page.pageIdx = page.pageCount - 1
 
     // ── 选中（Ctrl+A 全选当前筛选全集，跨页）──
     function selCount() {
@@ -1752,7 +1776,7 @@ Item {
     function refreshOnShow() {
         page.loadFav()
         page.loadInstances()
-        page.refreshPage()
+        if (page.pageIdx > page.pageCount - 1) page.pageIdx = page.pageCount - 1
         Qt.callLater(page.startMetaFill)
     }
 }
