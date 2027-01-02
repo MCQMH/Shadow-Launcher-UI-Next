@@ -122,16 +122,20 @@ QtObject {
         var arr = store.items.slice()
         for (var i = 0; i < arr.length; ++i) {
             if (arr[i] && arr[i].key === key) {
-                // 已在夹里：只补文件夹关联，不重复加
-                if (!arr[i].folders) arr[i].folders = []
-                if (arr[i].folders.indexOf(fid) < 0) {
-                    var it0 = {}
-                    for (var k in arr[i]) it0[k] = arr[i][k]
-                    it0.folders = arr[i].folders.concat([fid])
-                    arr[i] = it0
-                    store.items = arr
-                    store.save()
-                }
+                // 已在夹里：只补文件夹关联和缺的筛选字段，不重复加一条
+                var cur = arr[i]
+                var hasFolder = (cur.folders || []).indexOf(fid) >= 0
+                var needLoaders = !(cur.loaders && cur.loaders.length > 0) && meta && meta.loaders && meta.loaders.length > 0
+                var needEnv = !(cur.env && cur.env.length > 0) && meta && meta.env && meta.env.length > 0
+                if (hasFolder && !needLoaders && !needEnv) return false
+                var it0 = {}
+                for (var k in cur) it0[k] = cur[k]
+                if (!hasFolder) it0.folders = (cur.folders || []).concat([fid])
+                if (needLoaders) it0.loaders = String(meta.loaders)
+                if (needEnv) it0.env = String(meta.env)
+                arr[i] = it0
+                store.items = arr
+                store.save()
                 return false
             }
         }
@@ -145,11 +149,37 @@ QtObject {
             dl: (meta && meta.downloads) || 0,
             date: (meta && meta.dateModified) || "",
             ver: (meta && meta.ver) || "",
+            // 筛选用的两个维度：加载器（逗号串）/ 环境（client|server|both，空=未知）
+            loaders: (meta && meta.loaders) || "",
+            env: (meta && meta.env) || "",
             folders: [fid]
         })
         store.items = arr
         store.save()
         return true
+    }
+
+    // 回填筛选字段（补扫版本列表后写回；一次批量写盘，避免逐条抖动）
+    function patchMeta(key, patch) {
+        if (!key || !patch) return false
+        var arr = store.items.slice()
+        var changed = false
+        for (var i = 0; i < arr.length; ++i) {
+            if (!arr[i] || arr[i].key !== key) continue
+            var it = {}
+            var touched = false
+            for (var k in arr[i]) it[k] = arr[i][k]
+            for (var k2 in patch) {
+                var v2 = patch[k2]
+                if (v2 === undefined || v2 === null) continue
+                if (String(it[k2] || "") === String(v2)) continue
+                it[k2] = v2
+                touched = true
+            }
+            if (touched) { arr[i] = it; changed = true }
+        }
+        if (changed) { store.items = arr; store.save() }
+        return changed
     }
 
     function removeByKey(key) {

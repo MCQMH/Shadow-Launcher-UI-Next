@@ -50,7 +50,9 @@ Item {
             icon: meta && (meta.icon || meta.iconUrl),
             downloads: meta && meta.downloads,
             dateModified: meta && meta.dateModified,
-            ver: meta && meta.ver
+            ver: meta && meta.ver,
+            loaders: meta && meta.loaders,
+            env: meta && meta.env
         }, "default")
         return true
     }

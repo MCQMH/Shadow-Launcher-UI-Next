@@ -49,6 +49,57 @@ Item {
     property int pageIdx: 0
     property bool inputFocused: false
 
+    // ── 筛选（全部真实生效；来源 / 加载器 / 环境）──
+    property string loaderFilter: ""        // "" = 全部；fabric / forge / neoforge / quilt
+    property string envFilter: ""           // "" = 全部；client / server / both
+    readonly property var loaderOpts: [
+        { v: "", t: qsTr("全部加载器") },
+        { v: "fabric", t: "Fabric" },
+        { v: "forge", t: "Forge" },
+        { v: "neoforge", t: "NeoForge" },
+        { v: "quilt", t: "Quilt" }
+    ]
+    readonly property var envOpts: [
+        { v: "", t: qsTr("全部环境") },
+        { v: "client", t: qsTr("仅客户端") },
+        { v: "server", t: qsTr("仅服务端") },
+        { v: "both", t: qsTr("客户端+服务端") }
+    ]
+    property string filterMode: ""          // loaders | env
+    readonly property var filterOpts: page.filterMode === "env" ? page.envOpts : page.loaderOpts
+    function loaderChipText() {
+        for (var i = 0; i < page.loaderOpts.length; ++i)
+            if (page.loaderOpts[i].v === page.loaderFilter) return page.loaderOpts[i].t
+        return qsTr("全部加载器")
+    }
+    function envChipText() {
+        for (var i = 0; i < page.envOpts.length; ++i)
+            if (page.envOpts[i].v === page.envFilter) return page.envOpts[i].t
+        return qsTr("全部环境")
+    }
+    // 加载器 / 环境都可能是"未知"（老条目、资源包和光影本来不看加载器）：
+    // 未知一律放行 —— 筛掉它等于让收藏凭空消失。
+    function passesLoader(it) {
+        if (page.loaderFilter.length === 0) return true
+        var ls = String(it.loaders || "")
+        if (ls.length === 0) return true
+        return ("," + ls.toLowerCase() + ",").indexOf("," + page.loaderFilter + ",") >= 0
+    }
+    function passesEnv(it) {
+        if (page.envFilter.length === 0) return true
+        var e = String(it.env || "")
+        if (e.length === 0) return true
+        if (page.envFilter === "both") return e === "both"
+        return e === page.envFilter || e === "both"
+    }
+    function filtersActive() {
+        return page.srcFilter.length > 0 || page.loaderFilter.length > 0 || page.envFilter.length > 0
+    }
+    function clearFilters() {
+        page.srcFilter = ""; page.loaderFilter = ""; page.envFilter = ""
+        page.query = ""; page.cat = 0; page.pageIdx = 0; page.clearSel()
+    }
+
     // ── 多选 ──
     property var selected: ({})
 
@@ -156,7 +207,53 @@ Item {
         if (type === "mod") page.beginDepResolve(info.slug, fid)
     }
 
-    // ── 前置解析（只对 Mod）：版本 → required 依赖 → 逐个加入 → 递归 ──
+    // ── 补全历史条目的加载器信息 ──
+    // v2.0.9 之前收藏的条目没有 loaders 字段；进入收藏页时按版本列表串行补一次，
+    // 否则「加载器筛选」对这些老条目只能是摆设。补过的会写回条目，不会重复请求。
+    property var metaQueue: []
+    property bool metaRunning: false
+    property string metaPending: ""
+    property var metaLoaders: []
+    function startMetaFill() {
+        if (page.metaRunning || !page.b) return
+        var q = []
+        for (var i = 0; i < page.items.length; ++i) {
+            var it = page.items[i]
+            if (!it || it.type !== "mod") continue
+            if (it.loaders && String(it.loaders).length > 0) continue
+            q.push(String(it.slug))
+            if (q.length >= 40) break
+        }
+        if (q.length === 0) return
+        page.metaQueue = q
+        page.metaRunning = true
+        page.nextMeta()
+    }
+    function nextMeta() {
+        if (page.metaQueue.length === 0) { page.metaRunning = false; page.metaPending = ""; return }
+        var slug = String(page.metaQueue.shift())
+        page.metaPending = slug
+        page.metaLoaders = []
+        page.b.fetchModVersions([slug])
+    }
+    // 版本详情里每个版本都带 loaders，取并集就是这个 mod 能装的加载器
+    function collectLoaders(details) {
+        var set = {}
+        for (var k in details) {
+            var d = details[k] || ({})
+            var ls = page.listOf(d.loaders)
+            for (var i = 0; i < ls.length; ++i) {
+                var v = String(ls[i]).toLowerCase()
+                if (v.length > 0) set[v] = true
+            }
+        }
+        var out = []
+        for (var k2 in set) out.push(k2)
+        out.sort()
+        page.metaLoaders = out
+    }
+
+    // ── 前置解析（只对 Mod）：版本 → 依赖 → 逐个加入 → 递归 ──
     property string depRootSlug: ""
     property string depRootFolder: ""
     property var depSlugs: []
@@ -255,6 +352,8 @@ Item {
             if (page.scope === "folder" && it.folders.indexOf(page.curFolder) < 0) continue
             if (!page.matchesType(it, page.cat)) continue
             if (page.srcFilter.length > 0 && it.source !== page.srcFilter) continue
+            if (!page.passesLoader(it)) continue
+            if (!page.passesEnv(it)) continue
             if (page.query.length > 0) {
                 var q = page.query.toLowerCase()
                 var hay = (it.title + " " + (it.zh || "") + " " + (it.desc || "")).toLowerCase()
@@ -519,6 +618,14 @@ Item {
         ignoreUnknownSignals: true
 
         function onModVersionsPartial(slug, vers, details) {
+            // 补全历史条目：优先，且不打断安装/前置解析（它们跑的时候 metaRunning 一般是 false）
+            if (page.metaPending.length > 0 && slug === page.metaPending) {
+                page.collectLoaders(details || ({}))
+                page.metaPending = ""
+                Favorites.patchMeta("mod|" + slug, { loaders: page.metaLoaders.join(",") })
+                Qt.callLater(page.nextMeta)
+                return
+            }
             if (page.installing) page.onVersionsForJob(slug, vers, details)
             // 前置解析：拿到版本后按实例挑一个，再查它的 required 依赖
             else if (page.depResolving === slug) {
@@ -879,50 +986,73 @@ Item {
                             }
                         }
                         Row {
-                            // 窄窗先把这组收掉：内容区只剩 ~490 时它会和左边来源 chips 撞在一起
-                            visible: page.width >= 900
+                            // 真筛选，窄窗也保留；「重置」只留一个图标，有筛选时才出现
                             anchors.right: parent.right; anchors.rightMargin: page.padH
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 6
+
                             Rectangle {
-                                height: 28; radius: 14; width: 96
-                                color: "transparent"; border.width: 1; border.color: Theme.line2
+                                id: loaderChip
+                                height: 28; radius: 14
+                                width: loaderChipTxt.implicitWidth + 30
+                                color: page.loaderFilter.length > 0 ? Theme.bgHover : "transparent"
+                                border.width: 1
+                                border.color: page.loaderFilter.length > 0 ? Theme.line3 : Theme.line2
                                 Text {
+                                    id: loaderChipTxt
                                     anchors.centerIn: parent
-                                    text: qsTr("全部加载器")
-                                    color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 12
-                                }
-                                MouseArea {
-                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (page.toast) page.toast.show(qsTr("按实例加载器筛选"), 2600, "info")
-                                }
-                            }
-                            Rectangle {
-                                height: 28; radius: 14; width: 84
-                                color: "transparent"; border.width: 1; border.color: Theme.line2
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: qsTr("全部环境")
-                                    color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 12
-                                }
-                                MouseArea {
-                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                    onClicked: if (page.toast) page.toast.show(qsTr("环境筛选随后接入"), 2600, "info")
-                                }
-                            }
-                            Rectangle {
-                                height: 28; radius: 14; width: 52; color: "transparent"
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: qsTr("重置")
-                                    color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 12
+                                    text: page.loaderChipText()
+                                    color: page.loaderFilter.length > 0 ? Theme.fg : Theme.fg3
+                                    font.family: Theme.fontFamily; font.pixelSize: 12
                                 }
                                 MouseArea {
                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                     onClicked: {
-                                        page.srcFilter = ""; page.query = ""; page.cat = 0
-                                        page.pageIdx = 0
+                                        page.filterMode = "loaders"
+                                        var g = loaderChip.mapToItem(null, 0, loaderChip.height + 6)
+                                        filterMenu.x = Math.max(8, Math.min(g.x, page.width - 160))
+                                        filterMenu.y = Math.min(g.y, page.height - 190)
+                                        filterMenu.open()
                                     }
+                                }
+                            }
+
+                            Rectangle {
+                                id: envChip
+                                height: 28; radius: 14
+                                width: envChipTxt.implicitWidth + 30
+                                color: page.envFilter.length > 0 ? Theme.bgHover : "transparent"
+                                border.width: 1
+                                border.color: page.envFilter.length > 0 ? Theme.line3 : Theme.line2
+                                Text {
+                                    id: envChipTxt
+                                    anchors.centerIn: parent
+                                    text: page.envChipText()
+                                    color: page.envFilter.length > 0 ? Theme.fg : Theme.fg3
+                                    font.family: Theme.fontFamily; font.pixelSize: 12
+                                }
+                                MouseArea {
+                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        page.filterMode = "env"
+                                        var g2 = envChip.mapToItem(null, 0, envChip.height + 6)
+                                        filterMenu.x = Math.max(8, Math.min(g2.x, page.width - 160))
+                                        filterMenu.y = Math.min(g2.y, page.height - 190)
+                                        filterMenu.open()
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                visible: page.filtersActive() || page.query.length > 0
+                                width: 28; height: 28; radius: 14
+                                color: resetHov.containsMouse ? Theme.bgHover : "transparent"
+                                border.width: 1; border.color: Theme.line2
+                                SIcon { anchors.centerIn: parent; name: "x"; size: 12; color: Theme.fg3 }
+                                MouseArea {
+                                    id: resetHov
+                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: page.clearFilters()
                                 }
                             }
                         }
@@ -1414,6 +1544,53 @@ Item {
         folderInput.selectAll()
     }
 
+    // 筛选菜单（加载器 / 环境共用一个，内容按 filterMode 切）
+    Popup {
+        id: filterMenu
+        width: 156; padding: 6
+        modal: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle {
+            color: Theme.bgRaised; radius: Theme.rMd
+            border.width: 1; border.color: Theme.line2
+        }
+        contentItem: Column {
+            spacing: 2
+            Repeater {
+                model: page.filterOpts
+                delegate: Rectangle {
+                    width: parent.width; height: 30; radius: Theme.rSm
+                    readonly property bool on: (page.filterMode === "env" ? page.envFilter : page.loaderFilter) === modelData.v
+                    color: oHov.containsMouse ? Theme.bgHover : "transparent"
+                    Text {
+                        anchors.left: parent.left; anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: modelData.t
+                        color: parent.on ? Theme.accentText : Theme.fg2
+                        font.family: Theme.fontFamily; font.pixelSize: 12
+                        font.weight: parent.on ? Font.DemiBold : Font.Normal
+                    }
+                    SIcon {
+                        visible: parent.on
+                        anchors.right: parent.right; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "check"; size: 12; color: Theme.accentText
+                    }
+                    MouseArea {
+                        id: oHov
+                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (page.filterMode === "env") page.envFilter = modelData.v
+                            else page.loaderFilter = modelData.v
+                            page.pageIdx = 0; page.clearSel()
+                            filterMenu.close()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // 左栏「···」弹出的菜单
     Popup {
         id: folderMenu
@@ -1567,5 +1744,6 @@ Item {
         page.loadFav()
         page.loadInstances()
         page.refreshPage()
+        Qt.callLater(page.startMetaFill)
     }
 }

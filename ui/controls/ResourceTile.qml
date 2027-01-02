@@ -16,6 +16,10 @@ Rectangle {
     property string dateModified: ""
     // 收藏（MCQMH）：favable=false 时右上角不出星标（数据包 / 整合包不收藏）
     property bool favable: true
+    // 支持的加载器（逗号串）与运行环境（client / server / both / 空=未知），
+    // 只做透传：收藏时一起存进收藏条目，收藏页才能按这两项筛
+    property string loaders: ""
+    property string env: ""
     property bool faved: false
     signal clicked()
     signal favToggled()
