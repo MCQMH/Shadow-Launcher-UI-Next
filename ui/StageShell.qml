@@ -465,6 +465,16 @@ Item {
     // MCQMH: 隐藏使用指南入口 —— 同样只读后端这一个值
     readonly property bool helpHidden: (root.b && root.b.settings && root.b.settings())
                                       ? root.b.settings().helpHidden : false
+    // MCQMH: 收藏总开关（预览功能，默认关）。关着时：侧栏无入口、卡片无星标、详情页无收藏按钮
+    readonly property bool favoritesEnabled: (root.b && root.b.settings && root.b.settings())
+                                             ? !!root.b.settings().favoritesEnabled : false
+    // 开关被关掉时（在设置里关的）立刻退出收藏页，不留一个没有入口的页面
+    onFavoritesEnabledChanged: {
+        if (!root.favoritesEnabled && root.favoritesOpen) {
+            root.favoritesOpen = false
+            sideBar.currentKey = "launch"
+        }
+    }
     // 资源详情页（从资源库卡片打开）
     property bool resDetailOpen: false
     // 资源详情按"全屏独立页"处理：打开时侧栏收起、页面铺满整窗（与版本页/账户页同一套）
@@ -824,6 +834,8 @@ Item {
         hideSponsor: root.sponsorHidden
         // MCQMH: 收起侧栏里的使用指南项（用户隐藏了帮助文档入口时）
         hideHelp: root.helpHidden
+        // MCQMH: 收藏是预览功能，开关关着就不放这个入口
+        hideFavorites: !root.favoritesEnabled
         // MCQMH: 全屏页收侧栏时不加宽度动画，避免页面重排被拖长
         foldAnimate: !root.sideCollapsed
         // MCQMH: 方框图标点击回调，切换折叠态

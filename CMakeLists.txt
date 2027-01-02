@@ -309,6 +309,7 @@ set_source_files_properties(ui/pages/SetAboutPane.qml PROPERTIES QT_RESOURCE_ALI
 set_source_files_properties(ui/pages/FavoritesPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/FavoritesPage.qml)
 # 收藏数据单例：三处界面共用同一份，必须标成单例类型
 set_source_files_properties(ui/Favorites.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(ui/EnableFavoritesDialog.qml PROPERTIES QT_RESOURCE_ALIAS EnableFavoritesDialog.qml)
 
 qt_add_qml_module(ShadowLauncher
     URI ShadowLauncher.Next
@@ -322,6 +323,7 @@ qt_add_qml_module(ShadowLauncher
         ui/Main.qml
         ui/Theme.qml
         ui/Favorites.qml
+        ui/EnableFavoritesDialog.qml
         ui/StageShell.qml
         ui/SideBar.qml
         ui/ResizeFrame.qml

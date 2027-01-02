@@ -9,6 +9,9 @@ import ShadowLauncher.Next
 Item {
     id: page
     property var toast: null
+    // 确认弹窗要用到设置对象（写 favoritesEnabled）与"整页作为模糊底"
+    readonly property var b: (typeof backend !== "undefined") ? backend : null
+    readonly property var s: (page.b && page.b.settings) ? page.b.settings() : null
     // 子页自学自报忙碌（Java 扫描等），转给壳的顶部光条
     property bool busy: false
     // 子页要求「实时预览」（外观页拖取景时）：壳把自身除内容区以外的部分全部隐藏
@@ -334,7 +337,21 @@ Item {
     Component { id: javaComp;       SetJavaPane       { toast: page.toast; onBusyChanged: page.busy = busy } }
     Component { id: launchComp;     SetLaunchPane     { toast: page.toast } }
     Component { id: downloadComp;   SetDownloadPane   { toast: page.toast } }
-    Component { id: advancedComp;   SetAdvancedPane   { toast: page.toast } }
+    Component {
+        id: advancedComp
+        SetAdvancedPane {
+            toast: page.toast
+            onRequestEnableFavorites: favDialog.open()
+        }
+    }
     Component { id: appearanceComp; SetAppearancePane { toast: page.toast } }
     Component { id: aboutComp;      SetAboutPane      { toast: page.toast } }
+
+    // MCQMH: 启用「收藏」前的确认弹窗（红雾 + 背景模糊 + 抄写确认）
+    EnableFavoritesDialog {
+        id: favDialog
+        blurTarget: page
+        settings: page.s
+        toast: page.toast
+    }
 }

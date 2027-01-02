@@ -73,6 +73,11 @@ Item {
         if (root.hideHelp && root.currentKey === "help") root.currentKey = "launch"
         root.hideTip()
     }
+    // MCQMH: 关掉收藏开关时同样退回启动
+    onHideFavoritesChanged: {
+        if (root.hideFavorites && root.currentKey === "favorites") root.currentKey = "launch"
+        root.hideTip()
+    }
 
     // key：逻辑标识（路由判断用，永不翻译）；label：显示文案（走翻译）
     readonly property var mainItems: [
@@ -85,6 +90,8 @@ Item {
     property bool hideSponsor: false
     // MCQMH: 隐藏侧栏「使用指南」（帮助文档）入口
     property bool hideHelp: false
+    // MCQMH: 收藏是预览功能，默认关；关着的时候侧栏不放这个入口
+    property bool hideFavorites: true
     readonly property var subItems: {
         var all = [
             { key: "progress", ic: "list",      label: qsTr("下载进度"), group: "sub" },
@@ -98,6 +105,7 @@ Item {
             var k = all[i].key
             if (k === "sponsor" && root.hideSponsor) continue
             if (k === "help" && root.hideHelp) continue
+            if (k === "favorites" && root.hideFavorites) continue
             out.push(all[i])
         }
         // MCQMH: 正在看被隐藏的项时 → 把高亮退回启动，避免滑块停在已不存在的项上

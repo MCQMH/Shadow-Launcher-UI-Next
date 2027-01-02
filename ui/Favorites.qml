@@ -13,6 +13,9 @@ QtObject {
     id: store
 
     readonly property var b: (typeof backend !== "undefined") ? backend : null
+    readonly property var s: (store.b && store.b.settings) ? store.b.settings() : null
+    // 预览功能总开关（设置 → 高级 → 「收藏」）。关着时收藏页/星标/详情页按钮一律不出现。
+    readonly property bool enabled: store.s ? !!store.s.favoritesEnabled : false
 
     // items: 每项 { key, type, slug, source, title, zh, desc, icon, dl, date, ver, folders:[fid] }
     property var items: []
@@ -27,6 +30,7 @@ QtObject {
     // 数据包 / 整合包不进收藏：前者安装语义完全不同（要放进单个世界），
     // 后者是"整套实例"，塞进资源夹里既装不了也说不清。历史数据在 reload() 里清掉。
     function favable(type) {
+        if (!store.enabled) return false      // 总开关没开：一律不可收藏（星标/按钮随之消失）
         return type === "mod" || type === "shader" || type === "resourcepack"
     }
     function keyOf(type, slug) { return type + "|" + slug }

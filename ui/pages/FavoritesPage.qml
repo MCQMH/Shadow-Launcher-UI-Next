@@ -22,15 +22,18 @@ Item {
     readonly property int sideW: 208
     readonly property int padH: 24
     readonly property int winBtnReserve: 84   // 右上角是窗口自己的最小化/关闭，留出来
-    readonly property int pageSize: 9
+    // 每页 = 列数×3 行（列数一变，这里跟着变；否则 4 列时每页 9 个会剩半行）
+    readonly property int pageSize: Math.max(3, page.gridCols * 3)
+    // 由 GridView 按自身宽度回写，pageSize / cellWidth 共用同一个值
+    property int gridCols: 1
     // ── 排版自适应（MCQMH）──
     // 窄窗切单列列表：3 列挤到 ~150px 时标题会被 elide 成「…」，底部「下载量 日期 来源」会叠字。
     readonly property int cellGap: 14
-    readonly property int minCellW: 300
+    readonly property int minCellW: 240
     function colsFor(avail) {
         if (avail <= 0) return 1
         var n = Math.floor((avail + page.cellGap) / (page.minCellW + page.cellGap))
-        return Math.max(1, Math.min(3, n))
+        return Math.max(1, Math.min(6, n))
     }
 
     // ── 数据 ──
@@ -373,6 +376,8 @@ Item {
     }
     onVisListChanged: page.refreshPage()
     onPageIdxChanged: page.refreshPage()
+    // 列数一变，每页条数跟着变（3 列 9 个 / 4 列 12 个），必须重切当前页
+    onPageSizeChanged: page.refreshPage()
 
     // ── 选中（Ctrl+A 全选当前筛选全集，跨页）──
     function selCount() {
@@ -1072,9 +1077,11 @@ Item {
                             anchors.leftMargin: page.padH
                             anchors.rightMargin: page.padH
                             anchors.topMargin: 4
-                            readonly property int cols: page.colsFor(width)
-                            readonly property bool listMode: cols === 1
-                            cellWidth: (width + page.cellGap) / cols
+                            readonly property bool listMode: page.gridCols === 1
+                            cellWidth: (width + page.cellGap) / Math.max(1, page.gridCols)
+                            // 宽度变了才回写列数：pageSize（每页条数）靠它算，两者必须同一个值
+                            onWidthChanged: page.gridCols = page.colsFor(width)
+                            Component.onCompleted: page.gridCols = page.colsFor(width)
                             cellHeight: listMode ? 88 : 138
                             model: page.pageList
                             boundsBehavior: Flickable.StopAtBounds

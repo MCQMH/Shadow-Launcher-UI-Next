@@ -35,6 +35,8 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool sponsorHidden READ sponsorHidden WRITE setSponsorHidden NOTIFY generalSettingsChanged)
     // MCQMH: 隐藏侧栏「使用指南」（帮助文档）入口
     Q_PROPERTY(bool helpHidden READ helpHidden WRITE setHelpHidden NOTIFY generalSettingsChanged)
+    // MCQMH: 预览版「收藏」总开关。默认关：收藏页 / 侧栏入口 / 资源星标一起受它控制
+    Q_PROPERTY(bool favoritesEnabled READ favoritesEnabled WRITE setFavoritesEnabled NOTIFY generalSettingsChanged)
     // MCQMH: 准备就绪时才显示（个性化最底部的启动期开关）
     Q_PROPERTY(bool showWhenReady READ showWhenReady WRITE setShowWhenReady NOTIFY generalSettingsChanged)
     // MCQMH: 侧栏收缩（图标轨道）；点侧栏品牌图标也能切换，两处共用一个值
@@ -238,6 +240,14 @@ public:
     Q_INVOKABLE void setHelpHidden(bool v) {
         if (m_helpHidden == v) return;
         m_helpHidden = v;
+        saveSettings();
+        emit generalSettingsChanged();
+    }
+    // MCQMH: 收藏功能总开关（预览功能，默认关；开启要走确认弹窗）
+    bool favoritesEnabled() const { return m_favoritesEnabled; }
+    Q_INVOKABLE void setFavoritesEnabled(bool v) {
+        if (m_favoritesEnabled == v) return;
+        m_favoritesEnabled = v;
         saveSettings();
         emit generalSettingsChanged();
     }
@@ -456,6 +466,7 @@ private:
     bool m_sponsorHidden = false;
     // MCQMH: 隐藏侧栏「使用指南」入口
     bool m_helpHidden = false;
+    bool m_favoritesEnabled = false;
     // MCQMH: 准备就绪时才显示（启动时不弹 Logo 封面窗）
     bool m_showWhenReady = false;
     // MCQMH: 侧栏是否收成图标轨道
