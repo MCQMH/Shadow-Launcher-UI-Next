@@ -106,6 +106,32 @@ Item {
     // ── 多选 ──
     property var selected: ({})
 
+    // ── 拖卡片进别的收藏夹（2026-01-02）──
+    // 拖的多选中的一张 = 把选中的那批一起拖走；拖的是没选中的那张 = 只拖它自己。
+    property var dragKeys: []
+    property bool dragActive: false
+    property string dropHoverId: ""
+    function beginDragKeys(key) {
+        var keys = []
+        if (page.selected && page.selected[key] && page.selCount() > 1) {
+            for (var k in page.selected) keys.push(k)
+        } else {
+            keys.push(key)
+        }
+        page.dragKeys = keys
+    }
+    function dropIntoFolder(fid) {
+        var keys = page.dragKeys || []
+        page.dragKeys = []
+        page.dragActive = false
+        page.dropHoverId = ""
+        if (keys.length === 0) return
+        var n = Favorites.addToFolder(keys, fid)
+        if (!page.toast) return
+        if (n > 0) page.toast.show(qsTr("已加入「%1」：%2 项").arg(Favorites.folderName(fid)).arg(n), 2800, "success")
+        else page.toast.show(qsTr("这些项已经在「%1」里了").arg(Favorites.folderName(fid)), 2400, "info")
+    }
+
     // ── 实例 / 批量安装 ──
     property var instList: []
     property string instId: ""
@@ -967,10 +993,22 @@ Item {
                             id: fRow
                             width: sideCol.width - 20; height: 40; radius: Theme.rSm
                             property bool hot: fHov.hovered
-                            color: page.curFolder === modelData.id && page.scope === "folder"
-                                   ? Theme.bgHover : (fRow.hot ? Theme.bgRaised : "transparent")
+                            readonly property bool dropTarget: page.dragActive && page.dropHoverId === modelData.id
+                            color: dropTarget ? Theme.bgHover
+                                              : (page.curFolder === modelData.id && page.scope === "folder"
+                                                 ? Theme.bgHover : (fRow.hot ? Theme.bgRaised : "transparent"))
+                            border.width: dropTarget ? 1 : 0
+                            border.color: Theme.accent
                             Behavior on color { ColorAnimation { duration: Theme.durFast; easing.type: Theme.easeStandard } }
                             HoverHandler { id: fHov }
+                            // 卡片拖到这一行松手 = 加进这个收藏夹
+                            DropArea {
+                                anchors.fill: parent
+                                keys: ["favcard"]
+                                onEntered: page.dropHoverId = String(modelData.id)
+                                onExited: if (page.dropHoverId === String(modelData.id)) page.dropHoverId = ""
+                                onDropped: { page.dropHoverId = ""; page.dropIntoFolder(String(modelData.id)) }
+                            }
                             Row {
                                 anchors.left: parent.left; anchors.leftMargin: 11
                                 anchors.right: parent.right; anchors.rightMargin: 10
@@ -1210,6 +1248,20 @@ Item {
                                 color: sel ? Theme.bgHover : Theme.bgCard
                                 border.width: 1
                                 border.color: sel ? Theme.accent : Theme.line
+                                // 拖向左侧收藏夹时把自己压暗，说明"正在搬这一张"
+                                opacity: hov.drag.active ? 0.45 : 1
+                                Behavior on opacity { NumberAnimation { duration: Theme.durFast } }
+
+                                // 拖拽载体：真正被 drag.target 搬着走的 1×1 空件（本身不可见）
+                                Item {
+                                    id: dragCarrier
+                                    width: 1; height: 1
+                                    Drag.active: hov.drag.active
+                                    Drag.dragType: Drag.Internal
+                                    Drag.keys: ["favcard"]
+                                    Drag.mimeData: ({ "text/plain": String(modelData.key) })
+                                    Drag.hotSpot: Qt.point(0, 0)
+                                }
 
                                 // 选中框（列表态垂直居中，卡片态贴左上）
                                 Rectangle {
@@ -1370,6 +1422,13 @@ Item {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: page.toggleSelect(modelData.key)
+                                    // 拖动超过 6px 才算拖：单击选中不受影响
+                                    drag.target: dragCarrier
+                                    drag.threshold: 6
+                                    onPressed: page.beginDragKeys(modelData.key)
+                                    onPositionChanged: page.dragActive = drag.active
+                                    onReleased: if (!drag.active) page.dragActive = false
+                                    onCanceled: { page.dragActive = false; page.dragKeys = [] }
                                 }
 
                                 // 列表态星标（右侧居中）

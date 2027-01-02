@@ -211,6 +211,34 @@ QtObject {
         store.items = arr
         store.save()
     }
+    // ── 拖卡片进别的收藏夹（2026-01-02）──
+    // keys 是 item.key 数组。已经在目标夹里的跳过，返回真正新增的条数。
+    // 一条可以同时在多个夹里（folders 本来就是数组），所以这里是"加"不是"移"。
+    function addToFolder(keys, fid) {
+        if (!fid || !keys || keys.length === 0) return 0
+        var arr = store.items.slice()
+        var added = 0
+        for (var n = 0; n < keys.length; ++n) {
+            var key = String(keys[n])
+            for (var i = 0; i < arr.length; ++i) {
+                var it = arr[i]
+                if (!it || it.key !== key) continue
+                var fs = (it.folders || []).slice()
+                if (fs.indexOf(fid) < 0) {
+                    fs.push(fid)
+                    var it2 = {}
+                    for (var k in it) it2[k] = it[k]
+                    it2.folders = fs
+                    arr[i] = it2
+                    added++
+                }
+                break
+            }
+        }
+        if (added > 0) { store.items = arr; store.save() }
+        return added
+    }
+
     // 收藏/取消收藏（按当前选中的收藏夹）。返回 true = 现在是已收藏
     function toggle(type, slug, meta) {
         if (!store.favable(type) || !slug) return false
