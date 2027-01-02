@@ -66,6 +66,9 @@ void WinNotifyBackend::notify(const QString& title, const QString& message, cons
     if (!m_hwnd || title.isEmpty()) return;
 
     HWND hwnd = reinterpret_cast<HWND>(m_hwnd);
+    DWORD foregroundProcess = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &foregroundProcess);
+    if (foregroundProcess == GetCurrentProcessId()) return;
 
     // 第一次发通知时把托盘图标挂上（气泡必须有图标宿主）
     if (!m_iconAdded) {

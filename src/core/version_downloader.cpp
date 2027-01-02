@@ -139,7 +139,11 @@ VersionDownloader::VersionDownloader(QObject* parent)
             this, &VersionDownloader::onUnifiedFinished);
 }
 
-VersionDownloader::~VersionDownloader() = default;
+VersionDownloader::~VersionDownloader()
+{
+    if (m_verifyWorkerObj) m_verifyWorkerObj->cancel();
+    if (m_verifyThread) m_verifyThread->quit();
+}
 
 // ═══════════════════════════════════════════════════════════
 // Configuration
@@ -183,7 +187,7 @@ void VersionDownloader::setDownloadConfig(const DownloadConfig& config)
 void VersionDownloader::downloadVersion(const QJsonObject& versionJson,
                                          const QString& versionId)
 {
-    if (m_state == Running || m_state == Paused) {
+    if (m_state == Running || m_state == Paused || m_state == Verifying || m_verifyThread || m_collectingVerify) {
         emit logMessage(QStringLiteral("[盘古] [警告] 已有下载任务进行中"));
         return;
     }
@@ -571,7 +575,7 @@ void VersionDownloader::resume()
 
 void VersionDownloader::cancel()
 {
-    if (m_state == Idle || m_state == Done || m_state == Failed) return;
+    if (m_state == Idle || m_state == Done || m_state == Failed || m_state == Cancelled) return;
     const bool engineActive = m_singleDownloader && m_singleDownloader->isRunning();
     const bool verifying = (m_state == Verifying);
     m_state = Cancelled;
@@ -600,10 +604,7 @@ void VersionDownloader::cancel()
     m_singleDownloader->cancel();
     if (m_verifyWorkerObj) {
         m_verifyWorkerObj->cancel();
-        if (m_verifyThread) {
-            m_verifyThread->quit();
-            m_verifyThread->wait(3000);
-        }
+        // 等 worker 回报取消结果，再请求线程退出；期间主线程仍可响应。
     }
     emit stateChanged();
     if (!engineActive && !verifying)
@@ -703,9 +704,12 @@ void VersionDownloader::finishTransferPhase()
 
     m_state = Verifying;
     m_downloadFailedCount = failedCount;
+    m_collectingVerify = true;
     emit stateChanged();
     emit logMessage(QStringLiteral("[盘古] 正在进行完整性校验..."));
-    startAsyncVerify(collectVerifyItems(m_currentVersionJson, m_currentVersionId));
+    const auto items = collectVerifyItems(m_currentVersionJson, m_currentVersionId);
+    m_collectingVerify = false;
+    startAsyncVerify(items);
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -1178,56 +1182,47 @@ VersionDownloader::collectVerifyItems(const QJsonObject& versionJson,
 
 void VersionDownloader::startAsyncVerify(const QVector<VerifyItem>& items)
 {
-    // ── 回收上一个校验线程（2026-11-14 实测修复）──
-    // 旧实现：cancel 后 wait(3000)，**超时也照样 delete m_verifyThread**。
-    // 3665 个文件的校验不可能 3 秒内退出，于是运行中的 QThread 被析构
-    // → Qt 报 "QThread: Destroyed while thread is still running" → 启动器直接卡死。
-    // 实测时间戳：01:17:06.978 第二次收集完成 → 01:17:09.994 就是那个 3 秒。
-    //
-    // 正确做法：不阻塞 UI，也不强删运行中的线程。cancel 后断开信号，
-    // 让它跑完自己 deleteLater（Qt 官方做法）。
+    // 收集校验清单时会处理 UI 事件，取消可能发生在线程创建之前。
+    if (m_state == Cancelled) {
+        if (!m_verifyThread) emit downloadFinished(false, tr("下载已取消"));
+        return;
+    }
+
+    // 旧校验的排队信号由下面捕获的线程指针过滤；回收连接在启动前建立。
     if (m_verifyThread) {
         if (m_verifyWorkerObj) m_verifyWorkerObj->cancel();
         m_verifyThread->quit();
-        m_verifyThread->disconnect();          // 旧 worker 的进度不能再污染新任务
-        if (m_verifyWorkerObj) {
-            m_verifyWorkerObj->disconnect();
-            // worker 位于子线程，只能线程结束后由事件循环删
-            QObject::connect(m_verifyThread, &QThread::finished,
-                             m_verifyWorkerObj, &QObject::deleteLater);
-            m_verifyWorkerObj = nullptr;
-        }
-        QObject::connect(m_verifyThread, &QThread::finished,
-                         m_verifyThread, &QObject::deleteLater);
-        m_verifyThread = nullptr;
     }
 
-    m_verifyThread = new QThread(this);
+    // 线程独立持有自身生命周期；下载器收到终态后可能立即被销毁。
+    m_verifyThread = new QThread;
     m_verifyWorkerObj = new AsyncVerifyWorker;
     m_verifyWorkerObj->setItems(items);
     m_verifyWorkerObj->moveToThread(m_verifyThread);
+    connect(m_verifyThread, &QThread::finished, m_verifyWorkerObj, &QObject::deleteLater);
+    connect(m_verifyThread, &QThread::finished, m_verifyThread, &QObject::deleteLater);
 
     // Forward progress from worker thread
-    QPointer<VersionDownloader> self(this);
+    const QPointer<QThread> thread(m_verifyThread);
     connect(m_verifyWorkerObj, &AsyncVerifyWorker::progressChecked, this,
-            [self](int checked, int total) {
-                if (!self) return;
-                emit self->verifyProgressChanged(checked, total);
+            [this, thread](int checked, int total) {
+                if (!thread || thread != m_verifyThread) return;
+                emit verifyProgressChanged(checked, total);
             }, Qt::QueuedConnection);
 
     // Handle cancellation
     connect(m_verifyWorkerObj, &AsyncVerifyWorker::cancelled, this,
-            [self](int checked, int total) {
-                if (!self) return;
-                emit self->verifyProgressChanged(checked, total);
+            [this, thread](int checked, int total) {
+                if (!thread || thread != m_verifyThread) return;
+                emit verifyProgressChanged(checked, total);
             }, Qt::QueuedConnection);
 
     // Handle completion
     connect(m_verifyWorkerObj, &AsyncVerifyWorker::finished, this,
-            [self](bool allPassed, const QStringList& missedLabels,
+            [this, thread](bool allPassed, const QStringList& missedLabels,
                    const QStringList& missedPaths) {
-                if (!self) return;
-                self->onVerifyFinished(allPassed, missedLabels, missedPaths);
+                if (!thread || thread != m_verifyThread) return;
+                onVerifyFinished(allPassed, missedLabels, missedPaths);
             }, Qt::QueuedConnection);
 
     // Start worker
@@ -1244,17 +1239,12 @@ void VersionDownloader::onVerifyFinished(bool allPassed,
                                           const QStringList& missedLabels,
                                           const QStringList& missedPaths)
 {
-    // Cleanup thread — direct delete is safe because quit() + wait()
-    // guarantees the thread event loop has stopped before we proceed.
+    // 先解除当前任务引用，再请求退出。finished 负责释放 worker 和线程。
     if (m_verifyThread) {
-        m_verifyThread->quit();
-        m_verifyThread->wait(3000);
-        delete m_verifyThread;
+        QThread* th = m_verifyThread;
         m_verifyThread = nullptr;
-    }
-    if (m_verifyWorkerObj) {
-        delete m_verifyWorkerObj;
         m_verifyWorkerObj = nullptr;
+        th->quit();
     }
 
     if (m_state == Cancelled) {

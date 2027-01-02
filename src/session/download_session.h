@@ -83,6 +83,9 @@ public:
     /// 任务结束后绝不作为独立「版本卡片」重新出现在下载进度页（否则卡片关闭后，
     /// 下次重建卡片列表会把它当成已完成的原版下载卡片复活并再显示一次安装完成）。
     bool suppressStandaloneCard = false;
+    /// 归属的整合包任务卡片 id（空 = 普通安装）。任务卡消失后的后台清理据此判断
+    /// 该会话是否仍属于本次任务，避免误删已被新任务/手动安装复用的同名会话。
+    QString modpackCardOwner;
     qint64 mcStepDone[3] = {};
     qint64 mcStepTotal[3] = {};
     QSet<QString> mcFileAdded;

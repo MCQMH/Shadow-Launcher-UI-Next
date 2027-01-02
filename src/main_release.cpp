@@ -1111,7 +1111,7 @@ int main(int argc, char *argv[])
     // Expose backend and data directory to QML
     engine.rootContext()->setContextProperty("backend", backend);
     // 启动动画开关（标题栏之外唯一一个"启动期"上下文属性）：QML 用它决定要不要演 StartupIntro。
-    engine.rootContext()->setContextProperty("startupIntro", introEnabled);
+    engine.rootContext()->setContextProperty("startupIntro", introEnabled && !readyGate);
     // MCQMH: 准备就绪才显示——QML 的窗口先按 opacity 0 待着（任务栏按钮已经在了），
     // 首帧渲染完成后由 C++ 置回 false 才显形。
     engine.rootContext()->setContextProperty("bootWaitReady", readyGate);

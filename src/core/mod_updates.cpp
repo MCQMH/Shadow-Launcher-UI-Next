@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "mod_updates.h"
 #include "modpack/modpack_common.h"
+#include "modpack/mod_download_engine.h"
 #include "modpack/zip_archive.h"
+#include "../utils/logger.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -24,6 +26,7 @@ constexpr qint64 kMaxJar = 256 * 1024 * 1024;
 constexpr qint64 kMaxJson = 32 * 1024 * 1024;
 const QString mr = QStringLiteral("https://api.modrinth.com/v2/");
 const QString cf = QStringLiteral("https://api.curseforge.com/v1/");
+const QString cfMirror = QStringLiteral("https://mod.mcimirror.top/curseforge/v1/");
 
 QByteArray digest(const QByteArray& data)
 {
@@ -34,7 +37,8 @@ bool validUrl(const QUrl& url)
 {
     const auto host = url.host();
     return url.isValid() && url.scheme() == "https" && url.userInfo().isEmpty()
-        && url.port(443) == 443 && (host == "cdn.modrinth.com" || host.endsWith(".forgecdn.net"));
+        && url.port(443) == 443 && (host == "cdn.modrinth.com" || host.endsWith(".forgecdn.net")
+            || (host == "mod.mcimirror.top" && url.path().startsWith("/files/")));
 }
 
 bool validFile(const QString& name)
@@ -65,6 +69,7 @@ bool safeCandidate(Candidate& c, const QJsonObject& artifact, const QByteArray& 
     if (c.file.endsWith(".disabled", Qt::CaseInsensitive)) c.targetFile += ".disabled";
     c.targetSha1 = sha;
     c.url = url;
+    c.sources = {url.toString()};
     return true;
 }
 
@@ -97,30 +102,37 @@ QByteArray cfSha(const QJsonObject& file)
 bool matchCf(const Context& ctx, const QJsonObject& old, const QJsonArray& files, Candidate& c)
 {
     QJsonObject best = old;
+    Candidate update;
     for (const auto& v : files) {
         const auto file = v.toObject();
         const auto tags = file["gameVersions"].toVariant().toStringList();
         if (file["modId"] != old["modId"] || file["releaseType"].toInt() != 1
             || !file["isAvailable"].toBool() || !tags.contains(ctx.mc)
             || !tags.contains(ctx.loader, Qt::CaseInsensitive) || !newer(best, file, "fileDate")) continue;
+        Candidate candidate = c;
+        candidate.source = "CurseForge";
+        candidate.current = old["displayName"].toString();
+        candidate.target = file["displayName"].toString();
+        QStringList urls;
+        for (const auto& variant : expandCfDownloadUrls(file["downloadUrl"].toString())) {
+            if (validUrl(QUrl(variant))) urls.append(variant);
+        }
+        const qint64 fileId = file["id"].toInteger();
+        const QString name = file["fileName"].toString();
+        if (fileId > 0 && validFile(name)) {
+            urls.append(QStringLiteral("https://mod.mcimirror.top/files/%1/%2/%3")
+                .arg(fileId / 1000).arg(fileId % 1000).arg(QString::fromLatin1(QUrl::toPercentEncoding(name))));
+        }
+        urls.removeDuplicates();
+        if (urls.isEmpty() || !safeCandidate(candidate, file, cfSha(file), name,
+                                             QUrl(urls.first()), "fileLength")) continue;
+        candidate.sources = urls;
         best = file;
+        update = candidate;
     }
     if (old == best) return false;
-    c.source = "CurseForge";
-    c.current = old["displayName"].toString();
-    c.target = best["displayName"].toString();
-    QUrl download(best["downloadUrl"].toString());
-    if (download.host().endsWith("-service.overwolf.wtf")) {
-        for (const auto& variant : expandCfDownloadUrls(download.toString())) {
-            const QUrl candidate(variant);
-            if (validUrl(candidate)) {
-                download = candidate;
-                break;
-            }
-        }
-    }
-    return safeCandidate(c, best, cfSha(best), best["fileName"].toString(),
-                         download, "fileLength");
+    c = update;
+    return true;
 }
 } // namespace
 
@@ -130,7 +142,7 @@ Fetch network(const QString& cfKey, Cancel cancel)
     auto manager = std::make_shared<QNetworkAccessManager>();
     return [manager, cfKey, cancel](const QUrl& url, const QByteArray& body, qint64 limit,
                                       const FetchProgress& progress) -> QByteArray {
-        if (*cancel) return {};
+        if (*cancel || (url.host() == "api.curseforge.com" && cfKey.isEmpty())) return {};
         QNetworkRequest request(url);
         request.setRawHeader("User-Agent", "ShadowLauncher-Dev-Team/Shadow-Launcher-UI-Next (mod updates)");
         request.setTransferTimeout(20000);
@@ -189,6 +201,18 @@ Scan check(const Context& ctx, const Fetch& fetch, bool useCurseForge, Cancel ca
         if (!doc.isObject() || doc.object().contains("error")) scan.incomplete = true;
         return doc.object();
     };
+    auto cfJson = [&](const QString& path, const QJsonObject& body = {}) {
+        const auto bytes = body.isEmpty() ? QByteArray() : QJsonDocument(body).toJson(QJsonDocument::Compact);
+        const auto valid = [&](const QJsonObject& obj) {
+            if (path.startsWith("fingerprints/")) return obj["data"]["exactMatches"].isArray();
+            return obj["data"].isArray();
+        };
+        auto result = QJsonDocument::fromJson(fetch(QUrl(cfMirror + path), bytes, kMaxJson, {})).object();
+        if (!valid(result) && !*cancel)
+            result = QJsonDocument::fromJson(fetch(QUrl(cf + path), bytes, kMaxJson, {})).object();
+        if (!valid(result)) scan.incomplete = true;
+        return result;
+    };
     // 一次识别一批已装文件，不把文件名、实例名或路径发往资源平台。
     for (int i = 0; i < files.size() && !*cancel; i += 100) {
         QJsonArray hashes;
@@ -214,18 +238,22 @@ Scan check(const Context& ctx, const Fetch& fetch, bool useCurseForge, Cancel ca
         request.insert("version_types", QJsonArray{"release"});
         const auto latest = installed.isEmpty() ? QJsonObject() : json(mr + "version_files/update", request);
         QJsonArray unrecognized;
+        QSet<QString> updated;
         for (auto& c : local) {
             const auto sha = QString::fromLatin1(c.originalSha1);
             const auto old = installed.value(sha).toObject();
-            if (old.isEmpty()) {
-                if (useCurseForge) unrecognized.append(qint64(fingerprints.value(c.originalSha1)));
-                continue;
+            if (!old.isEmpty()) {
+                --scan.unknown;
+                if (matchMr(ctx, old, latest.value(sha).toObject(), c)) {
+                    scan.updates.append(c);
+                    updated.insert(c.file);
+                }
             }
-            --scan.unknown;
-            if (matchMr(ctx, old, latest.value(sha).toObject(), c)) scan.updates.append(c);
+            if (useCurseForge && !updated.contains(c.file))
+                unrecognized.append(qint64(fingerprints.value(c.originalSha1)));
         }
         if (unrecognized.isEmpty() || *cancel) continue;
-        const auto data = json(cf + "fingerprints/432/", {{"fingerprints", unrecognized}})["data"].toObject();
+        const auto data = cfJson("fingerprints/432", {{"fingerprints", unrecognized}})["data"].toObject();
         if (!data["exactMatches"].isArray()) scan.incomplete = true;
         QHash<QByteArray, QJsonObject> matches;
         for (const QJsonValue hit : data["exactMatches"].toArray()) {
@@ -236,19 +264,19 @@ Scan check(const Context& ctx, const Fetch& fetch, bool useCurseForge, Cancel ca
         }
         for (auto& c : local) {
             if (*cancel) break;
-            if (installed.contains(QString::fromLatin1(c.originalSha1))) continue;
+            if (updated.contains(c.file)) continue;
             const auto old = matches.value(c.originalSha1);
             const int id = old["modId"].toInt();
             if (id <= 0) continue;
-            --scan.unknown;
+            if (!installed.contains(QString::fromLatin1(c.originalSha1))) --scan.unknown;
             constexpr int pageSize = 50;
-            const auto url = cf + QStringLiteral("mods/%1/files?gameVersion=%2&modLoaderType=%3&pageSize=%4")
+            const auto url = QStringLiteral("mods/%1/files?gameVersion=%2&modLoaderType=%3&pageSize=%4")
                 .arg(id).arg(QString::fromLatin1(QUrl::toPercentEncoding(ctx.mc))).arg(ctx.cfLoader).arg(pageSize);
             QJsonArray versions;
             bool complete = false;
             while (!*cancel) {
                 const qsizetype index = versions.size();
-                const auto reply = json(url + QStringLiteral("&index=%1").arg(index));
+                const auto reply = cfJson(url + QStringLiteral("&index=%1").arg(index));
                 const auto data = reply.value("data");
                 if (!data.isArray()) break;
                 const auto page = data.toArray();
@@ -290,7 +318,62 @@ bool conflict(const QDir& dir, const Candidate& c)
 }
 } // namespace
 
-Batch prepare(const Context& ctx, const QList<Candidate>& selected, const Fetch& fetch,
+Download downloader(const QString& cfKey)
+{
+    return [cfKey](const QList<DownloadFile>& files, Cancel cancel, const TransferObserver& observer) {
+        using Engine = ShadowDownloader::ModDownloadEngine;
+        Engine engine;
+        engine.setMaxThreads(12);
+        engine.setCfApiKey(cfKey);
+        QHash<QString, qsizetype> indices;
+        QList<TransferProgress> previous(files.size());
+        for (qsizetype i = 0; i < files.size(); ++i) {
+            const auto& f = files[i];
+            indices.insert(f.path, i);
+            engine.addFile(f.path, QFileInfo(f.path).fileName(), f.sources, f.size, f.sha1);
+        }
+        QEventLoop loop;
+        QTimer timer;
+        QElapsedTimer sampleClock;
+        const auto sample = [&] {
+            const qint64 elapsed = qMax<qint64>(1, sampleClock.restart());
+            for (const auto& file : engine.fileStatuses()) {
+                const qsizetype i = indices.value(file.path);
+                const qint64 received = qBound<qint64>(0, file.received, files[i].size);
+                TransferProgress progress;
+                progress.received = received;
+                if (file.state == Engine::FileState::Complete) {
+                    progress.stage = TransferStage::Verifying;
+                } else if (file.state == Engine::FileState::Downloading) {
+                    progress.stage = TransferStage::Downloading;
+                    progress.speed = qMax<qint64>(0, received - previous[i].received) * 1000 / elapsed;
+                }
+                if (observer && !(progress == previous[i])) observer(i, progress);
+                previous[i] = progress;
+            }
+        };
+        QObject::connect(&engine, &Engine::logMessage, &loop, [](const QString& message) {
+            qCInfo(logMod).noquote() << message;
+        });
+        QObject::connect(&engine, &Engine::allFinished, &loop, &QEventLoop::quit);
+        QObject::connect(&timer, &QTimer::timeout, &loop, [&] {
+            if (*cancel) {
+                engine.cancel();
+                loop.quit();
+            } else {
+                sample();
+            }
+        });
+        if (*cancel || files.isEmpty()) return;
+        sampleClock.start();
+        timer.start(150);
+        engine.start();
+        if (engine.isRunning()) loop.exec();
+        if (!*cancel) sample();
+    };
+}
+
+Batch prepare(const Context& ctx, const QList<Candidate>& selected, const Download& download,
               Cancel cancel, const TransferObserver& observer)
 {
     Batch batch;
@@ -302,11 +385,9 @@ Batch prepare(const Context& ctx, const QList<Candidate>& selected, const Fetch&
         return batch;
     }
     QSet<QString> names;
+    QList<DownloadFile> transfers;
     for (qsizetype index = 0; index < selected.size() && !*cancel; ++index) {
         const auto& c = selected.at(index);
-        const auto report = [&](TransferStage stage, qint64 received, qint64 speed = 0) {
-            if (observer) observer(index, {qBound<qint64>(0, received, c.size), speed, stage});
-        };
         const auto target = enabledName(c.targetFile).toLower();
         if (!validFile(enabledName(c.file)) || !validFile(target) || names.contains(target)
             || conflict(dir, c) || !validUrl(c.url) || c.size <= 0 || c.size > kMaxJar) {
@@ -314,33 +395,37 @@ Batch prepare(const Context& ctx, const QList<Candidate>& selected, const Fetch&
             return batch;
         }
         names.insert(target);
-        qint64 received = 0;
-        report(TransferStage::Downloading, received);
-        const auto bytes = fetch(c.url, {}, c.size, [&](qint64 count, qint64 speed) {
-            received = qMax(received, count);
-            report(TransferStage::Downloading, received, speed);
-        });
-        if (*cancel) break;
-        received = qMax<qint64>(received, bytes.size());
-        report(TransferStage::Verifying, received);
-        if (bytes.size() != c.size || digest(bytes) != c.targetSha1) {
+        const QStringList sources = c.sources.isEmpty() ? QStringList{c.url.toString()} : c.sources;
+        for (const auto& source : sources) {
+            if (!validUrl(QUrl(source))) {
+                batch.error = tr("文件名冲突或下载信息无效，未替换任何 Mod：%1").arg(c.targetFile);
+                return batch;
+            }
+        }
+        transfers.append({batch.staging->filePath(c.targetFile + ".part"), sources, c.size, c.targetSha1});
+    }
+    if (*cancel) return batch;
+    download(transfers, cancel, observer);
+    for (qsizetype index = 0; index < selected.size() && !*cancel; ++index) {
+        const auto& c = selected[index];
+        const auto& transfer = transfers[index];
+        QFile file(transfer.path);
+        QCryptographicHash hash(QCryptographicHash::Sha1);
+        if (!file.open(QIODevice::ReadOnly) || file.size() != c.size || !hash.addData(&file)
+            || hash.result().toHex() != c.targetSha1) {
             batch.error = tr("下载或校验失败，未替换任何 Mod：%1").arg(c.targetFile);
             return batch;
         }
-        QFile out(batch.staging->filePath(c.targetFile + ".part"));
-        if (!out.open(QIODevice::WriteOnly | QIODevice::NewOnly) || out.write(bytes) != bytes.size() || !out.flush()) {
-            batch.error = tr("写入临时文件失败，未替换任何 Mod：%1").arg(c.targetFile);
-            return batch;
-        }
-        out.close();
+        file.close();
+        if (observer) observer(index, {c.size, 0, TransferStage::Verifying});
         ZipArchive jar;
-        if (!jar.open(out.fileName()) || !(jar.hasEntry("fabric.mod.json") || jar.hasEntry("quilt.mod.json")
+        if (!jar.open(transfer.path) || !(jar.hasEntry("fabric.mod.json") || jar.hasEntry("quilt.mod.json")
             || jar.hasEntry("META-INF/mods.toml") || jar.hasEntry("META-INF/neoforge.mods.toml")
             || jar.hasEntry("mcmod.info") || jar.hasEntry("litemod.json"))) {
             batch.error = tr("下载的文件不是可识别的 Mod：%1").arg(c.targetFile);
             return batch;
         }
-        report(TransferStage::Ready, c.size);
+        if (observer) observer(index, {c.size, 0, TransferStage::Ready});
     }
     // 下载期间用户可能在别处改动了文件。整批摘要复核后才允许进入替换阶段。
     for (const auto& c : selected) {

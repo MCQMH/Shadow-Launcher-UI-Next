@@ -14,7 +14,7 @@ QtObject {
 
     readonly property var b: (typeof backend !== "undefined") ? backend : null
     readonly property var s: (store.b && store.b.settings) ? store.b.settings() : null
-    // 预览功能总开关（设置 → 高级 → 「收藏」）。关着时收藏页/星标/详情页按钮一律不出现。
+    // 预览功能总开关（侧栏 → 实验性功能 → 「收藏」）。关着时收藏页/星标/详情页按钮一律不出现。
     readonly property bool enabled: store.s ? !!store.s.favoritesEnabled : false
 
     // items: 每项 { key, type, slug, source, title, zh, desc, icon, dl, date, ver, folders:[fid] }

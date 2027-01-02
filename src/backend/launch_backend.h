@@ -339,7 +339,7 @@ private:
     QString m_resolvedJsonPath;  // flexible json path (set during check step 2)
     QString m_resolvedJarPath;   // flexible jar path
     QString m_pendingJavaPath;
-    QString m_javaReason;
+    bool m_javaResolved = false;
     int m_pendingMaxMemory = 0;
     QString m_pendingJvmArgs;
     QString m_pendingGameArgs;

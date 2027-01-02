@@ -4,7 +4,7 @@
 // ModDownloadEngine — 模组海量小文件专属下载引擎。
 //
 // 设计目标（与 MC 本体下载物理隔离）：
-//   - 只服务 mrpack / Curse 整合包模组批量下载；MC 本体/库文件走 SingleGetDownloader。
+//   - 服务整合包模组下载与已安装 Mod 批量更新；MC 本体/库文件走 SingleGetDownloader。
 //   - 引擎级共享 QNetworkAccessManager（连接池复用，PCL ThreadClient 语义）；
 //   - 全异步事件驱动（主线程调度，无 QThreadPool 阻塞事件循环 → 杜绝"线程卡死拖队列"）；
 //   - 每源快速失败 → 镜像降级官方 → 全部源单线程兜底一遍（SourcesOnce 式）→ 有限队列轮重试；
@@ -57,6 +57,13 @@ public:
     /// 上层用它做队列进度：(已完成 + partial) / 总数 —— 只报文件个数会让
     /// 少模组整合包每完成一个就跳一大格，且看不出当前文件推进了多少。
     double partialFraction() const;
+    enum class FileState { Waiting, Downloading, Complete, Failed };
+    struct FileStatus {
+        QString path;
+        qint64 received;
+        FileState state;
+    };
+    QList<FileStatus> fileStatuses() const;
 
     // ── 模组专属配置 ──
     void setMaxThreads(int n) { m_maxThreads = qBound(1, n, 64); }
@@ -152,6 +159,7 @@ private:
 
     void pump();                                   // 调度：填满并发槽
     void launchRequest(std::shared_ptr<Item> it);  // 用当前源发起请求
+    void startItemReply(std::shared_ptr<Item> it, const QNetworkRequest& request, int redirects = 0);
     static QString hostOfUrl(const QString& url);
 
     // ── Range 支持探测（2026-11-18）──
@@ -162,6 +170,7 @@ private:
     // 这张表是 per-host 的，一个整合包里同源文件成百上千，探测一次就够。
     //   m_rangeSupport[host]: 1=支持 206，0=不支持，不存在=未知
     void probeRangeSupport(const QString& url);
+    void startRangeProbe(const QString& host, const QNetworkRequest& request, int redirects = 0);
     QString pickSource(std::shared_ptr<Item> it, bool* exhausted);
     void onReplyProgress(std::shared_ptr<Item> it, qint64 recv, qint64 total);
     void onReadyRead(std::shared_ptr<Item> it);
@@ -184,6 +193,7 @@ private:
     bool tryUpgradeToSegments(std::shared_ptr<Item> it);
     void pumpSegments();
     void launchSegment(std::shared_ptr<Item> it, int si);
+    void startSegmentReply(std::shared_ptr<Item> it, int si, const QNetworkRequest& request, int redirects = 0);
     void onSegReadyRead(std::shared_ptr<Item> it, int si);
     void onSegFinished(std::shared_ptr<Item> it, int si);
     void clearSegments(std::shared_ptr<Item> it, bool removeParts);

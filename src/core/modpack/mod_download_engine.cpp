@@ -2,6 +2,7 @@
 // Copyright (C) 2025-2026 影 / Shadow / xiaole1173
 
 #include "mod_download_engine.h"
+#include "cf_download_request.h"
 #include "../engine_identity.h"
 
 #include <QNetworkRequest>
@@ -20,6 +21,21 @@
 
 namespace ShadowDownloader {
 using namespace ShadowLauncher;
+
+namespace {
+bool isRedirectResponse(const QNetworkReply* reply)
+{
+    const int code = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    return code >= 300 && code < 400;
+}
+
+std::optional<QNetworkRequest> redirectedCfRequest(const QNetworkReply* reply, const QString& key, int redirects)
+{
+    if (reply->error() != QNetworkReply::NoError || !isRedirectResponse(reply)) return std::nullopt;
+    return ShadowDownloader::redirectedCfRequest(reply->request(),
+        reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl(), key, redirects);
+}
+}
 
 ModDownloadEngine::ModDownloadEngine(QObject* parent)
     : QObject(parent)
@@ -285,13 +301,16 @@ void ModDownloadEngine::probeRangeSupport(const QString& url)
     req.setRawHeader("User-Agent", "ShadowLauncher/1.0");
     // 2026-11-19 修：官方 edge CDN 自 2026-07-16 起强制 x-api-key，探测却不带 →
     // 收到 401，被下一行分支记成「该源不认 Range」，整台 host 从此永久单连接。
-    if (!m_cfApiKey.isEmpty()) req.setRawHeader("x-api-key", m_cfApiKey.toUtf8());
+    configureCfAuthentication(req, m_cfApiKey);
     req.setRawHeader("Range", "bytes=0-0");     // 只要 1 个字节
     req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
     req.setTransferTimeout(8000);
-    QNetworkReply* r = m_nam.get(req);
+    startRangeProbe(host, req);
+}
+
+void ModDownloadEngine::startRangeProbe(const QString& host, const QNetworkRequest& request, int redirects)
+{
+    QNetworkReply* r = m_nam.get(request);
     QObject::connect(r, &QNetworkReply::metaDataChanged, this, [this, r, host]() {
         if (m_rangeSupport.value(host) != -1) return;
         const int code = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -315,7 +334,14 @@ void ModDownloadEngine::probeRangeSupport(const QString& url)
         }
         r->abort();                                  // 只要响应头，一个字节 body 都不收
     });
-    QObject::connect(r, &QNetworkReply::finished, this, [this, r, host]() {
+    QObject::connect(r, &QNetworkReply::finished, this, [this, r, host, redirects]() {
+        if (m_state == Running && m_rangeSupport.value(host) == -1) {
+            if (const auto next = redirectedCfRequest(r, m_cfApiKey, redirects)) {
+                r->deleteLater();
+                startRangeProbe(host, *next, redirects + 1);
+                return;
+            }
+        }
         if (m_rangeSupport.value(host) == -1) {
             // 没拿到任何响应头就结束了（断连/超时）——同样不能据此判定不支持分段。
             m_rangeSupport.remove(host);
@@ -422,8 +448,7 @@ void ModDownloadEngine::launchRequest(std::shared_ptr<Item> it)
     QNetworkRequest req{QUrl(url)};
     req.setRawHeader("User-Agent", "ShadowLauncher/1.0");
     // 官方 edge CDN 自 2026-07-16 起强制要求 API key（x-api-key header），否则 401
-    if (!m_cfApiKey.isEmpty() && url.contains(QLatin1String("edge.forgecdn.net")))
-        req.setRawHeader("x-api-key", m_cfApiKey.toUtf8());
+    configureCfAuthentication(req, m_cfApiKey);
     // 断点续传（2026-08-10）：慢速换源保留的已下字节 → Range 续传；
     // 服务器不支持（200 全量）时 onReadyRead 里截断从头
     if (it->resumeFrom > 0) {
@@ -441,11 +466,7 @@ void ModDownloadEngine::launchRequest(std::shared_ptr<Item> it)
     // 禁用 HTTP/2（镜像 H2 连接不稳定）+ identity 编码（防 gzip 致 SHA1 不符）
     req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
     req.setRawHeader("Accept-Encoding", "identity");
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
 
-    QNetworkReply* reply = m_nam.get(req);
-    it->reply = reply;
     it->launchMs = QDateTime::currentMSecsSinceEpoch();
 
     // 动态超时：Min(Max(ConnectAvg,30s)*(1+FailCount),45s)（PCL 同款；大文件另放宽到 3 分钟）
@@ -466,13 +487,7 @@ void ModDownloadEngine::launchRequest(std::shared_ptr<Item> it)
     });
     idle->start();
     it->idleTimer = idle;
-
-    connect(reply, &QNetworkReply::downloadProgress, this,
-            [this, it](qint64 recv, qint64 total) { onReplyProgress(it, recv, total); });
-    connect(reply, &QNetworkReply::readyRead, this,
-            [this, it]() { onReadyRead(it); });
-    connect(reply, &QNetworkReply::finished, this,
-            [this, it]() { onReplyFinished(it); });
+    startItemReply(it, req);
 
     // URL 里带 %2B（加号转义），而**链式** .arg() 会把上一次插入文本里的 %2
     // 再当成占位符解析一次，日志于是打印出
@@ -482,12 +497,34 @@ void ModDownloadEngine::launchRequest(std::shared_ptr<Item> it)
                         .arg(it->localName, url, QString::number(timeoutMs)));
 }
 
+void ModDownloadEngine::startItemReply(std::shared_ptr<Item> it, const QNetworkRequest& request, int redirects)
+{
+    auto* reply = m_nam.get(request);
+    it->reply = reply;
+    connect(reply, &QNetworkReply::downloadProgress, this,
+            [this, it](qint64 recv, qint64 total) { onReplyProgress(it, recv, total); });
+    connect(reply, &QNetworkReply::readyRead, this,
+            [this, it]() { onReadyRead(it); });
+    connect(reply, &QNetworkReply::finished, this, [this, it, reply, redirects]() {
+        if (it->reply != reply) return;
+        if (!m_cancelled) {
+            if (const auto next = redirectedCfRequest(reply, m_cfApiKey, redirects)) {
+                if (it->idleTimer) it->idleTimer->start();
+                reply->deleteLater();
+                startItemReply(it, *next, redirects + 1);
+                return;
+            }
+        }
+        onReplyFinished(it);
+    });
+}
+
 void ModDownloadEngine::onReplyProgress(std::shared_ptr<Item> it, qint64 recv, qint64 total)
 {
     // 2026-12-17：只接受当前 item 绑定的那个 reply 的信号。复用实例重启后，
     // 旧 reply（已 abort）迟到的 progress/finished 不得污染新一轮的 it->reply / 计数。
     if (QNetworkReply* r = qobject_cast<QNetworkReply*>(sender()); !r || it->reply != r) return;
-    if (m_cancelled || it->state != 1) return;
+    if (m_cancelled || it->state != 1 || isRedirectResponse(it->reply)) return;
     // 206 续传：新连接 recv 从 0 起，绝对进度 = resumeFrom + recv；total 为剩余部分
     const qint64 absRecv = it->resumeFrom + recv;
     if (total > 0) it->total = it->resumeFrom + total;
@@ -524,7 +561,7 @@ void ModDownloadEngine::onReplyProgress(std::shared_ptr<Item> it, qint64 recv, q
 void ModDownloadEngine::onReadyRead(std::shared_ptr<Item> it)
 {
     if (QNetworkReply* r = qobject_cast<QNetworkReply*>(sender()); !r || it->reply != r) return;
-    if (m_cancelled || !it->reply || !it->outFile || it->state != 1) return;
+    if (m_cancelled || !it->reply || !it->outFile || it->state != 1 || isRedirectResponse(it->reply)) return;
     if (it->firstByteMs == 0) {
         it->firstByteMs = QDateTime::currentMSecsSinceEpoch();
         // 连接耗时统计（动态超时基线）：首包时刻 - 发起时刻
@@ -584,14 +621,14 @@ void ModDownloadEngine::onReplyFinished(std::shared_ptr<Item> it)
     }
 
     const QNetworkReply::NetworkError err = reply->error();
-    const bool httpOk = err == QNetworkReply::NoError;
+    const bool httpOk = err == QNetworkReply::NoError && !isRedirectResponse(reply);
     if (!httpOk) {
         reply->deleteLater();
         // 2026-08-10：主动收尾（已收字节达到预期大小，服务器 CL 异常）→ 走校验路径
         // （大小/SHA1 定真伪；而不是当作失败换源，更不是无限等 finished）
         if (!it->enoughBytes) {
             // 看门狗换源的 abort：用准确文案（避免 “Operation canceled” 误导最终失败原因）
-            QString why = reply->errorString();
+            QString why = err == QNetworkReply::NoError ? QStringLiteral("无效或不安全的重定向") : reply->errorString();
             if (err == QNetworkReply::OperationCanceledError && it->slowSwitchCount > 0)
                 why = QStringLiteral("慢速源已切换");
             sourceFailed(it, why);
@@ -823,6 +860,22 @@ double ModDownloadEngine::partialFraction() const
         sum += f < 0.0 ? 0.0 : (f > 1.0 ? 1.0 : f);
     }
     return sum;
+}
+
+QList<ModDownloadEngine::FileStatus> ModDownloadEngine::fileStatuses() const
+{
+    QList<FileStatus> result;
+    result.reserve(m_items.size());
+    for (const auto& item : m_items) {
+        auto state = static_cast<FileState>(item->state);
+        if (state == FileState::Waiting && item->segmented &&
+            std::any_of(item->segs.cbegin(), item->segs.cend(), [](const Segment& segment) { return segment.state == 1; }))
+            state = FileState::Downloading;
+        const qint64 received = state == FileState::Complete ? item->fileSize
+            : item->segmented ? item->segPrefix + item->segBytes : item->received;
+        result.append({item->localPath, qMax<qint64>(0, received), state});
+    }
+    return result;
 }
 
 void ModDownloadEngine::speedTick()
@@ -1254,8 +1307,7 @@ void ModDownloadEngine::launchSegment(std::shared_ptr<Item> it, int si)
 
     QNetworkRequest req{QUrl(url)};
     req.setRawHeader("User-Agent", "ShadowLauncher/1.0");
-    if (!m_cfApiKey.isEmpty() && url.contains(QLatin1String("edge.forgecdn.net")))
-        req.setRawHeader("x-api-key", m_cfApiKey.toUtf8());
+    configureCfAuthentication(req, m_cfApiKey);
     req.setRawHeader("Range", QByteArray("bytes=") + QByteArray::number(sg.start)
                      + QByteArray("-") + QByteArray::number(sg.end - 1));
     {
@@ -1265,11 +1317,7 @@ void ModDownloadEngine::launchSegment(std::shared_ptr<Item> it, int si)
     }
     req.setAttribute(QNetworkRequest::Http2AllowedAttribute, false);
     req.setRawHeader("Accept-Encoding", "identity");
-    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
 
-    QNetworkReply* reply = m_nam.get(req);
-    sg.reply = reply;
     sg.state = 1;
     sg.launchMs = QDateTime::currentMSecsSinceEpoch();
     sg.firstByteMs = 0;
@@ -1285,18 +1333,24 @@ void ModDownloadEngine::launchSegment(std::shared_ptr<Item> it, int si)
     });
     idle->start();
     sg.idleTimer = idle;
+    startSegmentReply(it, si, req);
+}
 
+void ModDownloadEngine::startSegmentReply(std::shared_ptr<Item> it, int si, const QNetworkRequest& request, int redirects)
+{
+    auto* reply = m_nam.get(request);
+    it->segs[si].reply = reply;
     // ── 防「下载多余数据」第一道闸（2026-11-14 用户明确的历史坑）──
     // 旧多线程版本浪费大量流量，就是因为源不认 Range 时每条连接都把**整个文件**下了一遍。
     // 这里在**响应头到达**（metaDataChanged）就校验，不等 body：
     //   1) 必须是 206（部分内容），200 = 服务器忽略 Range → 立刻 abort，一个字节都不收；
     //   2) Content-Range 的起点必须等于我们请求的起点，否则拿到的是错位数据。
-    connect(reply, &QNetworkReply::metaDataChanged, this, [this, it, si]() {
+    connect(reply, &QNetworkReply::metaDataChanged, this, [this, it, si, reply]() {
         if (si >= it->segs.size()) return;
         Segment& s = it->segs[si];
-        if (!s.reply) return;
+        if (s.reply != reply) return;
         const int code = s.reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        // 3xx 是**中间跳转**，Qt 会自己跟（本请求已设 NoLessSafeRedirectPolicy）。
+        // 3xx 是中间跳转，认证请求由精卫手动接续，其余由 Qt 跟随。
         // 绝不能把它判成「源不支持分段」：2026-11-14 实测 mod.mcimirror.top 先回 302，
         // 这里误判后安全网把整个文件永久降级回单连接 —— 等于分片对那批源全军覆没，
         // 尾程又退回单连接龟速。metaDataChanged 每一跳都会发一次，必须放过 3xx。
@@ -1328,8 +1382,22 @@ void ModDownloadEngine::launchSegment(std::shared_ptr<Item> it, int si)
             }
         }
     });
-    connect(reply, &QNetworkReply::readyRead, this, [this, it, si]() { onSegReadyRead(it, si); });
-    connect(reply, &QNetworkReply::finished, this, [this, it, si]() { onSegFinished(it, si); });
+    connect(reply, &QNetworkReply::readyRead, this, [this, it, si, reply]() {
+        if (si < it->segs.size() && it->segs[si].reply == reply) onSegReadyRead(it, si);
+    });
+    connect(reply, &QNetworkReply::finished, this, [this, it, si, reply, redirects]() {
+        if (si >= it->segs.size() || it->segs[si].reply != reply) return;
+        auto& segment = it->segs[si];
+        if (!m_cancelled && !it->segAborting) {
+            if (const auto next = redirectedCfRequest(reply, m_cfApiKey, redirects)) {
+                if (segment.idleTimer) segment.idleTimer->start();
+                reply->deleteLater();
+                startSegmentReply(it, si, *next, redirects + 1);
+                return;
+            }
+        }
+        onSegFinished(it, si);
+    });
 }
 
 void ModDownloadEngine::onSegReadyRead(std::shared_ptr<Item> it, int si)
@@ -1337,7 +1405,7 @@ void ModDownloadEngine::onSegReadyRead(std::shared_ptr<Item> it, int si)
     if (m_cancelled || si < 0 || si >= it->segs.size()) return;
     if (it->segAborting) return;
     Segment& sg = it->segs[si];
-    if (!sg.reply || !sg.outFile || sg.state != 1) return;
+    if (!sg.reply || !sg.outFile || sg.state != 1 || isRedirectResponse(sg.reply)) return;
     if (sg.idleTimer) sg.idleTimer->start();
 
     if (sg.firstByteMs == 0) {

@@ -13,140 +13,94 @@ Item {
     id: root
     property Window hostWindow: null
 
-    // ── Windows 系统通知（开始安装 / 安装Minecraft时出错 / 成功）──────────────
-    // MCQMH: 按稿子的三条通知接入系统通知：卡片头部应用名由系统填「Shadow Launcher」，
-    // 加粗行是动作（开始安装 / 出错 / 成功），下面一行是目标实例名或补充说明。
-    // 非 Windows 上 winNotify.available() 为 false，整段静默跳过，不写平台分支。
-    property bool _nWasInstalling: false
-    property string _nLabel: ""
+    // 安装卡片已覆盖版本、整合包和文件下载，按 iid 跟踪生命周期。
+    // fileDl 只服务资源详情页，不重复参与任务栏汇总。
+    property var _taskStates: ({})
+    property bool _taskbarActive: false
 
-    // 从安装卡片里取本次任务的名字（整合包卡片的 name 是「导入整合包：XXX」，通知里只要名字）
-    function _notifyLabel() {
-        var b = root.b
-        if (!b || !b.installCardsModel) return ""
-        var m = b.installCardsModel
-        if (!m.count || !m.cardDataAt) return ""
-        var want = String(b.installVersionId || "")
-        var fallback = ""
-        for (var i = 0; i < m.count; ++i) {
-            var r = m.cardDataAt(i)
-            if (!r) continue
-            var nm = String(r.name || "").replace(/^导入整合包[：:]\s*/, "")
-            if (!nm.length) continue
-            if (!fallback.length) fallback = nm
-            if (want.length && String(r.iid) === want) return nm
+    function _cardState(card) {
+        if (card.failed) {
+            var error = String(card.error || "")
+            if (error === qsTranslate("ShadowLauncher::VersionBackend", "已取消")
+                    || error === qsTranslate("ShadowLauncher::ShadowBackend", "已取消")
+                    || error === qsTranslate("ShadowLauncher::ModpackInstallTask", "已取消"))
+                return "cancelled"
+            return "failed"
         }
-        return fallback
+        // 资源字节全部收到后还要校验，后端真正完成时才会关闭取消按钮。
+        if (card.progress >= 1 && (card.type !== "resource" || !card.canCancel))
+            return "done"
+        return "active"
     }
 
-    // MCQMH: 任务栏进度条 —— 安装/下载进行中时把总体进度画到任务栏按钮上（同 PCL）
-    // 进度取安装卡片的总进度（卡片涵盖版本安装、整合包导入、资源下载三类任务）；
-    // 失败时置红，取消/完成后清掉，绝不让任务栏长期挂着一个假的百分比。
-    function _taskbarProgress() {
-        var sum = 0, n = 0, failed = false
-        // ① 安装卡片：版本安装 / 整合包导入 / 资源安装
-        var b = root.b
-        if (b && b.installCardsModel) {
-            var m = b.installCardsModel
-            if (m.count && m.cardDataAt) {
-                for (var i = 0; i < m.count; ++i) {
-                    var r = m.cardDataAt(i)
-                    if (!r) continue
-                    if (r.failed) { failed = true; continue }
-                    var p = Number(r.progress || 0)
-                    if (!isFinite(p)) p = 0
-                    sum += Math.max(0, Math.min(1, p))
-                    n++
+    function _updateTaskbar() {
+        var model = root.b ? root.b.installCardsModel : null
+        if (!model || !model.cardDataAt) return
+        var next = {}, sum = 0, count = 0
+        var finished = false, failed = false
+        for (var i = 0; i < model.count; ++i) {
+            var card = model.cardDataAt(i)
+            if (!card || !card.iid) continue
+            var key = "$" + card.iid
+            var state = root._cardState(card)
+            var previous = root._taskStates[key]
+            next[key] = state
+            var label = String(card.name || "").replace(/^导入整合包[：:]\s*/, "")
+            var notifyInstall = card.type !== "resource" && label.length > 0 && winNotify
+
+            if (state === "active") {
+                var progress = Number(card.progress || 0)
+                sum += isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0
+                count++
+            } else if (previous === "active") {
+                // 仅处理本次从进行中变到终态的任务，历史卡片不会污染新任务。
+                if (state === "failed") {
+                    failed = true
+                    if (notifyInstall)
+                        winNotify.notify(qsTr("安装Minecraft时出错"),
+                                         qsTr("回到 Shadow Launcher 以了解详细信息"), "error")
+                } else if (state === "done") {
+                    finished = true
+                    if (notifyInstall)
+                        winNotify.notify(qsTr("成功"), qsTr("%1 现在可用").arg(label), "info")
                 }
             }
         }
-        // ② 文件下载（模组/资源）：后端只发信号没有 model，进度在 fileDl 表里，
-        //    不并进来就会出现「下载页在跑、任务栏空着」——用户要的是下载总进度。
-        for (var k = 0; k < root.fileDl.length; ++k) {
-            var d = root.fileDl[k]
-            if (d.state !== "run") continue
-            var dp = 0
-            if (d.received < 0) dp = 1                    // 已完成（received 被置 -1）
-            else if (d.total > 0) dp = d.received / d.total
-            sum += Math.max(0, Math.min(1, dp))
-            n++
-        }
-        if (n === 0) return failed ? { value: -1, failed: true } : -1
-        return { value: sum / n, failed: failed }
-    }
-
-    // MCQMH: 有活儿在跑吗（安装或文件下载）—— 任务栏进度只在这期间刷新
-    function _hasActiveTask() {
-        if (root._nWasInstalling) return true
-        for (var i = 0; i < root.fileDl.length; ++i)
-            if (root.fileDl[i].state === "run") return true
-        return false
-    }
-    function _updateTaskbar() {
+        root._taskStates = next
+        root._taskbarActive = count > 0
         if (!winTaskbar) return
-        var st = root._taskbarProgress()
-        if (st === -1) { winTaskbar.clear(); return }
-        if (st.failed) { winTaskbar.setState("error"); return }
-        winTaskbar.setProgress(st.value)
-    }
 
+        // 并行任务还在运行时继续显示它们的进度，终态仅用于最后一个任务收尾。
+        if (count > 0) {
+            taskbarClearTimer.stop()
+            winTaskbar.setProgress(sum / count)
+        } else if (finished || failed) {
+            if (failed) winTaskbar.setState("error")
+            else winTaskbar.setProgress(1.0)
+            taskbarClearTimer.restart()
+        } else if (!taskbarClearTimer.running) {
+            winTaskbar.clear()
+        }
+    }
 
     Timer {
         id: taskbarTimer
         interval: 500
         repeat: true
-        running: root._hasActiveTask()
+        running: root._taskbarActive
         onTriggered: root._updateTaskbar()
-        // MCQMH: 起手/收尾各刷一次，不必等 500ms 轮询；全部结束立刻收条，不留残余百分比
-        // （用 Timer 自带的 running 变化，别给自定义属性挂 onXxxChanged —— 名字写错会让
-        //  整个 StageShell 加载失败，窗口起不来，直接闪退）
-        onRunningChanged: {
-            if (!winTaskbar) return
-            if (running) root._updateTaskbar()
-            else winTaskbar.clear()
-        }
     }
     Timer {
         id: taskbarClearTimer
         interval: 5000
         repeat: false
-        onTriggered: if (winTaskbar) winTaskbar.clear()
+        onTriggered: if (winTaskbar && !root._taskbarActive) winTaskbar.clear()
     }
 
     Connections {
-        target: root.b
-        function onInstallStateChanged() {
-            var b = root.b
-            if (!b) return
-            var on = !!b.installing
-            // 只在「无→有」的抬升沿发一次，安装过程中的状态刷新不重复弹
-            if (on && !root._nWasInstalling) {
-                root._nLabel = root._notifyLabel()
-                if (root._nLabel.length && winNotify) winNotify.notify(qsTr("开始安装"), root._nLabel, "info")
-            }
-            root._nWasInstalling = on
-        }
-        function onInstallFinished(success) {
-            // MCQMH: 结束态的任务栏进度：成功的直接写满再清，失败的留红 5 秒后清，
-            // 不让任务栏长期挂着一个假的百分比或永久红条
-            if (winTaskbar) {
-                if (success) winTaskbar.setProgress(1.0)
-                else winTaskbar.setState("error")
-                taskbarClearTimer.restart()
-            }
-            if (winNotify) {
-                var label = root._nLabel.length ? root._nLabel : root._notifyLabel()
-                if (success) {
-                    winNotify.notify(qsTr("成功"), qsTr("%1 现在可用").arg(label), "info")
-                } else {
-                    // 稿子原句：安装Minecraft时出错 / 回到 Shadow Launcher 以了解详细信息
-                    winNotify.notify(qsTr("安装Minecraft时出错"),
-                                     qsTr("回到 Shadow Launcher 以了解详细信息"), "error")
-                }
-            }
-            root._nWasInstalling = false
-            root._nLabel = ""
-        }
+        target: root.b ? root.b.installCardsModel : null
+        function onGenerationChanged() { root._updateTaskbar() }
+        function onTaskStateChanged() { root._updateTaskbar() }
     }
 
     // ── 配色方案：后端是唯一真源，Theme.scheme 只是它的镜像 ──
@@ -187,6 +141,7 @@ Item {
         root.resDetailOpen = false
         root.settingsOpen = false
         root.prefsOpen = false
+        root.experimentalOpen = false
         root.progressOpen = true
         root.downloadOpen = false
         root.multiplayerOpen = false
@@ -417,7 +372,7 @@ Item {
         // 崩溃提示是模态阻塞：只能点「好的」关闭，Esc 一律吞掉，也不关闭下层页面。
         if (crashDialog.opened || crashDialog.closing) return true
         if (root.settingsOpen)  { root.settingsOpen  = false; return true }
-        if (root.prefsOpen)     { root.prefsOpen     = false; return true }
+        if (root.prefsOpen)     { root.closePreferences(); return true }
         if (root.versionsOpen)  { root.versionsOpen  = false; return true }
         if (root.resDetailOpen) { root.resDetailOpen = false; return true }
         if (root.accountOpen)   { root.accountOpen   = false; return true }
@@ -442,6 +397,16 @@ Item {
     // 进设置前侧栏选中的是哪一项：退出时要还原回去，
     // 否则侧栏一直停在高亮的「设置」上（影报：从设置页出来，左侧仍显示设置页）。
     property string prefsPrevKey: "launch"
+    function closePreferences() {
+        root.prefsOpen = false
+        var back = root.prefsPrevKey
+        sideBar.currentKey = back
+        root.multiplayerOpen = back === "multiplayer"
+        root.downloadOpen = back === "download"
+        root.progressOpen = back === "progress"
+        root.experimentalOpen = back === "experimental"
+        root.favoritesOpen = back === "favorites"
+    }
     property string settingsVersionId: ""
     property bool accountOpen: false
     // 全局拖入：识别到 authlib-injector 链接时暂存，账号页据此自动填地址。
@@ -451,6 +416,7 @@ Item {
     property bool downloadOpen: false
     // 下载进度：独立页面（不再借用 DownloadPage 的 mode=2 视图）
     property bool progressOpen: false
+    property bool experimentalOpen: false
     // MCQMH: 收藏页（侧栏常驻，页面自绘顶栏 + 收藏夹栏；「所有」二级页在页内自管）
     property bool favoritesOpen: false
     // 联机：与下载页同一套宿主（侧栏常驻、页面自绘标题），不是全屏页
@@ -485,10 +451,9 @@ Item {
     property bool sideNarrowed: false          // 侧栏是否已真正收起（与页面可见性解耦）
     // MCQMH: 侧栏收缩（图标轨道 64px）—— 个性化的开关与点侧栏品牌图标共用一个值，
     // 后端 general/sideFolded 是唯一真源，这里只是它的运行期镜像，保证启动即生效。
-    property bool sideFolded: false
+    readonly property bool sideFolded: (root.b && root.b.settings()) ? root.b.settings().sideFolded : false
     function _setSideFolded(v) {
         v = !!v
-        if (root.sideFolded !== v) root.sideFolded = v
         var s = root.b ? root.b.settings() : null
         if (s && s.sideFolded !== v) s.sideFolded = v
     }
@@ -513,8 +478,7 @@ Item {
     readonly property var b: (typeof backend !== "undefined") ? backend : null
 
     // ── 模组/资源「文件下载」追踪 ──
-    // 后端对 downloadModFile 只发信号（started/progress/finished/failed/cancelled），没有 model；
-    // 详情页要就地显示进度、下载进度页也要能看到，所以统一在壳里收成一份表。
+    // 详情页在这里按下载 ID 收集文件状态信号；下载进度页统一使用 installCardsModel。
     property var fileDl: []
     // 已提示过的下载 id（后端 finished/failed 可能都发，避免重复 toast）
     property var _toasted: ({})
@@ -571,11 +535,6 @@ Item {
         function onColorSchemeChanged() { Theme.scheme = (root.b && root.b.colorScheme) ? root.b.colorScheme : "dark" }
 
         // MCQMH: 个性化里切「收缩侧栏」→ 立刻作用到界面（同一个值也给点图标那条路写）
-        function onGeneralSettingsChanged() {
-            var s = root.b ? root.b.settings() : null
-            if (!s) return
-            if (root.sideFolded !== !!s.sideFolded) root.sideFolded = !!s.sideFolded
-        }
 
         function onToastMessage(message) {
             if (!message || message.length === 0) return
@@ -667,7 +626,7 @@ Item {
         // 少了这个条件就会出现「进 Mod 页又马上退出，顶部光条还在一直转」。
         || (root.downloadOpen && downloadPage ? downloadPage.resourceBusy : false)
         // 只在详情页还开着的时候算它：关掉后残留的请求不该让顶部继续转
-        || (root.resDetailOpen && resDetail ? resDetail.loadingVersions : false)
+        || (root.resDetailOpen && resDetail ? (resDetail.loadingVersions || resDetail.modMatchBusy) : false)
         // 版本设置里的扫盘 / 批量改名也点亮光条（几百个 jar 几秒没反馈会以为死了）
         || (root.settingsOpen && settingsPage.busy)
         || (root.prefsOpen && prefsPage.busy)
@@ -691,11 +650,10 @@ Item {
         if (winNotify && root.hostWindow) winNotify.attach(root.hostWindow)
         // MCQMH: 任务栏进度条同样要一个 HWND
         if (winTaskbar && root.hostWindow) winTaskbar.attach(root.hostWindow)
+        root._updateTaskbar()
         // 配色方案：后端是唯一真源，启动时先同步一次
         Theme.scheme = root.colorScheme
         // MCQMH: 侧栏收缩同理：上次收着，这次启动就直接是图标轨道
-        var st0 = root.b ? root.b.settings() : null
-        if (st0) root.sideFolded = !!st0.sideFolded
         // 动画速度同理：onAnimSpeedChanged 不会为「初始绑定求值」触发，
         // 不在这里赋一次，用户上次设的 2.0x 要等到下次改设置才生效。
         Theme.animSpeed = root.animSpeed
@@ -719,6 +677,11 @@ Item {
         if (Qt.application.arguments.indexOf("--ui-prefs") >= 0) {
             root.prefsOpen = true
             sideBar.currentKey = "settings"
+        }
+        if (Qt.application.arguments.indexOf("--ui-experimental") >= 0) {
+            root.experimentalOpen = true
+            root.prefsOpen = false
+            sideBar.currentKey = "experimental"
         }
         if (Qt.application.arguments.indexOf("--ui-account") >= 0) root.accountOpen = true
         // --ui-drop-test <path>：把一条路径直接喂给全局拖入分发（验收用）。
@@ -836,18 +799,17 @@ Item {
         hideHelp: root.helpHidden
         // MCQMH: 收藏是预览功能，开关关着就不放这个入口
         hideFavorites: !root.favoritesEnabled
-        // MCQMH: 全屏页收侧栏时不加宽度动画，避免页面重排被拖长
-        foldAnimate: !root.sideCollapsed
         // MCQMH: 方框图标点击回调，切换折叠态
         onFoldToggled: root._setSideFolded(!root.sideFolded)
         hostWindow: root.hostWindow
         progressNeedsAttention: root.modpackNeedsSelection
         // 点击侧栏"下载"进下载页；点其它主项离开（侧栏常驻，页面内不需要返回键）
         onNavActivated: (key) => {
-            // MCQMH: 除「收藏」外的任何导航都先收起收藏页 —— 各分支不必逐个处理
-            if (key !== "favorites") root.favoritesOpen = false
             // key 是稳定标识（launch/download/multiplayer/settings/progress/help/sponsor），
             // 不是显示文案 —— 文案翻译后这些判断不能跟着变。
+            if (key !== "help" && key !== "sponsor") root.experimentalOpen = key === "experimental"
+            // MCQMH: 除「收藏」外的任何导航都先收起收藏页 —— 各分支不必逐个处理
+            if (key !== "favorites") root.favoritesOpen = false
             if (key === "download") {
                 // 侧栏「下载」= 下载列表页：从配置态或独立进度页回来都先回到列表
                 downloadPage.resetToList()
@@ -862,6 +824,17 @@ Item {
                 root.downloadOpen = false
                 root.multiplayerOpen = false
                 sideBar.currentKey = "progress"
+            } else if (key === "multiplayer") {
+                // 联机页：与下载页同级，侧栏常驻
+                root.prefsOpen = false
+                root.downloadOpen = false
+                root.progressOpen = false
+                root.multiplayerOpen = true
+            } else if (key === "experimental") {
+                root.prefsOpen = false
+                root.downloadOpen = false
+                root.progressOpen = false
+                root.multiplayerOpen = false
             } else if (key === "favorites") {
                 // MCQMH: 收藏页（侧栏常驻）
                 root.prefsOpen = false
@@ -871,12 +844,6 @@ Item {
                 root.favoritesOpen = true
                 if (favoritesPage) favoritesPage.refreshOnShow()
                 sideBar.currentKey = "favorites"
-            } else if (key === "multiplayer") {
-                // 联机页：与下载页同级，侧栏常驻
-                root.prefsOpen = false
-                root.downloadOpen = false
-                root.progressOpen = false
-                root.multiplayerOpen = true
             } else if (key === "settings") {
                 // 设置 = 全局默认值（独立全屏页）
                 // 记住进来之前停在哪一项（点「设置」时 currentKey 已经被 SideBar 改掉了，
@@ -903,13 +870,10 @@ Item {
                 Qt.openUrlExternally(root.sponsorUrl)
             }
         }
-        // 快起：前 40% 时间就收掉大部分宽度，与页面淡入同帧开始，视觉上是一次动作。
-        // 复原（关闭全屏页）时 duration 归 0：那一刻全屏页还完全不透明，宽度跳变看不见；
-        // 若也给 320ms，下面的列表要在整段动画里连续重排，最后半段露出来时就是一顿。
+        // 手动折叠和展开共用一条宽度动画，SideBar 的图标及文字跟随实际宽度变化。
         Behavior on width {
             NumberAnimation {
-                // 版本页/账户页照旧给动画；资源详情只在"延后收起"那一刻给动画（页面已不透明）；还原一律立刻
-                duration: (root.sideNarrowed || root.versionsOpen || root.accountOpen) ? Theme.durPage : 0
+                duration: root.sideCollapsed ? Theme.durPage : Theme.durSlow
                 easing.type: Theme.easeEnter
             }
         }
@@ -951,7 +915,7 @@ Item {
             //   · 位移(-22)/缩放(0.99) 会在页面四周留 1~22px 的缝，缝里露窗口外 → 「一圈白边」；
             //   · 整页 opacity 动画会变成一块只在切回时出现的「阴影」，切出时没有，很突兀。
             // 所以页面本体彻底不做动画，动感全部交给页内组件（StagePage.playEnter）。
-            readonly property bool shifted: (root.downloadOpen || root.progressOpen
+            readonly property bool shifted: (root.downloadOpen || root.progressOpen || root.experimentalOpen
                                              || root.fullOpen || root.multiplayerOpen)
             // 页面本体**不做任何透明度/几何动画**：
             //   · 几何（位移/缩放）会在边缘留缝，缝里露的是窗口外 → 白边；
@@ -966,7 +930,7 @@ Item {
             StagePage {
                 id: stagePage
                 anchors.fill: parent
-                enabled: !root.fullOpen && !root.downloadOpen && !root.progressOpen && !root.multiplayerOpen
+                enabled: !root.fullOpen && !root.downloadOpen && !root.progressOpen && !root.multiplayerOpen && !root.experimentalOpen
                 hostWindow: root.hostWindow
                 narrow: root.narrow
                 toast: toastHost
@@ -1169,20 +1133,7 @@ Item {
                 id: prefsPage
                 anchors.fill: parent
                 toast: toastHost
-                onClose: {
-                    root.prefsOpen = false
-                    // 还原侧栏选中项，否则退出后仍高亮「设置」
-                    var back = root.prefsPrevKey
-                    sideBar.currentKey = back
-                    // 进设置时把所有页面都关掉了（设置是全屏页，声明顺序上联机/下载宿主在它前面，
-                    // 不关就会被压在设置底下继续显示）。所以退出时必须**按还原的侧栏项把页面开回来** ——
-                    // 之前只还原了侧栏高亮，于是「联机页进设置再退出」会变成
-                    // 侧栏高亮联机、画面却是启动页（影报的正是这个）。
-                    root.multiplayerOpen = (back === "multiplayer")
-                    root.downloadOpen = (back === "download")
-                    root.progressOpen = (back === "progress")
-                    console.info("[ui] 退出设置，还原页面: " + back)
-                }
+                onClose: root.closePreferences()
             }
         }
     }
@@ -1321,46 +1272,6 @@ Item {
         }
     }
 
-    // MCQMH: 收藏页（与联机页同一套宿主：侧栏常驻，页面自绘顶栏与收藏夹栏）
-    Item {
-        id: favoritesHost
-        anchors.left: sideBar.right
-        anchors.top: parent.top
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        visible: root.favoritesOpen
-        clip: true
-        Rectangle { anchors.fill: parent; color: Theme.bg }
-        Item {
-            id: favoritesSurface
-            anchors.fill: parent
-            // 收起态就是出厂位置；打开时由 state 归位（与联机页同一套，不写离开过渡）
-            x: 24
-            scale: 0.988
-            states: State {
-                name: "shown"
-                when: root.favoritesOpen
-                PropertyChanges { target: favoritesSurface; x: 0; scale: 1 }
-            }
-            transitions: Transition {
-                to: "shown"
-                ParallelAnimation {
-                    NumberAnimation { target: favoritesSurface; property: "x"; duration: Theme.durPage; easing.type: Theme.easeEnter }
-                    NumberAnimation { target: favoritesSurface; property: "scale"; duration: Theme.durPage; easing.type: Theme.easeEnter }
-                }
-            }
-            FavoritesPage {
-                id: favoritesPage
-                anchors.fill: parent
-                toast: toastHost
-                onClose: {
-                    root.favoritesOpen = false
-                    sideBar.currentKey = "launch"
-                }
-            }
-        }
-    }
-
     // 资源详情（全屏独立页，自带实底，拦截穿透）
     Item {
         id: resDetailHost
@@ -1451,8 +1362,65 @@ Item {
             id: progressPage
             anchors.fill: parent
             toast: toastHost
-            fileDl: root.fileDl
         }
+        }
+    }
+
+    // MCQMH: 收藏页（与联机页同一套宿主：侧栏常驻，页面自绘顶栏与收藏夹栏）
+    Item {
+        id: favoritesHost
+        anchors.left: sideBar.right
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        visible: root.favoritesOpen && !root.fullOpen
+        clip: true
+        Rectangle { anchors.fill: parent; color: Theme.bg }
+        Item {
+            id: favoritesSurface
+            anchors.fill: parent
+            // 收起态就是出厂位置；打开时由 state 归位（与联机页同一套，不写离开过渡）
+            x: 24
+            scale: 0.988
+            states: State {
+                name: "shown"
+                when: root.favoritesOpen
+                PropertyChanges { target: favoritesSurface; x: 0; scale: 1 }
+            }
+            transitions: Transition {
+                to: "shown"
+                ParallelAnimation {
+                    NumberAnimation { target: favoritesSurface; property: "x"; duration: Theme.durPage; easing.type: Theme.easeEnter }
+                    NumberAnimation { target: favoritesSurface; property: "scale"; duration: Theme.durPage; easing.type: Theme.easeEnter }
+                }
+            }
+            FavoritesPage {
+                id: favoritesPage
+                anchors.fill: parent
+                toast: toastHost
+                onClose: {
+                    root.favoritesOpen = false
+                    sideBar.currentKey = "launch"
+                }
+            }
+        }
+    }
+
+    // 实验性功能与下载进度同级，始终保留主侧栏，便于即时预览折叠效果。
+    Item {
+        id: experimentalHost
+        anchors.left: sideBar.right
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        visible: root.experimentalOpen && !root.fullOpen
+        clip: true
+        Rectangle { anchors.fill: parent; color: Theme.bg }
+        ExperimentalPage {
+            id: experimentalPage
+            anchors.fill: parent
+            hostWindow: root.hostWindow
+            toast: toastHost
         }
     }
 

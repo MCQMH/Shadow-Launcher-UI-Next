@@ -2101,14 +2101,6 @@
         <translation>Install this mod?</translation>
     </message>
     <message>
-        <source>将安装至「%1」</source>
-        <translation>Install to "%1"</translation>
-    </message>
-    <message>
-        <source>没有找到匹配的实例，接下来由你选择保存位置</source>
-        <translation>No matching instance found; you'll pick where to save the file next.</translation>
-    </message>
-    <message>
         <source>正在安装到 %1</source>
         <translation>Installing to %1</translation>
     </message>
@@ -2119,6 +2111,46 @@
     <message>
         <source>原版</source>
         <translation>Vanilla</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="724"/>
+        <source>正在筛选匹配的实例…</source>
+        <translation>Finding matching instances…</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="777"/>
+        <source>所选实例已失效，请重新选择或另存为。</source>
+        <translation>The selected instance is no longer available. Choose another or Save As.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="1327"/>
+        <source>正在核对所选实例…</source>
+        <translation>Checking the selected instance…</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="1329"/>
+        <source>找到 %1 个匹配实例，请选择安装目标。</source>
+        <translation>Found %1 matching instances. Choose an installation target.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="1330"/>
+        <source>没有找到完整且匹配的实例，可以选择另存为。</source>
+        <translation>No complete matching instances found. You can use Save As.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="1341"/>
+        <source>选择实例</source>
+        <translation>Choose instance</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="1349"/>
+        <source>保存到 %1</source>
+        <translation>Save to %1</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ResourceDetailPage.qml" line="1368"/>
+        <source>另存为</source>
+        <translation>Save As</translation>
     </message>
 </context>
 <context>
@@ -2582,23 +2614,15 @@
         <source>如果觉得启动器不错，也可以支持一下作者老大，毕竟作者老大为启动器付出很多，很辛苦的 &gt;_&lt;</source>
         <translation>If the launcher has been useful, you can also support the author - they put a lot into it and worked really hard &gt;_&lt;</translation>
     </message>
-</context>
-<context>
-    <name>SetAdvancedPane</name>
     <message>
-        <location filename="../ui/pages/SetAdvancedPane.qml" line="32"/>
-        <source>启动器</source>
-        <translation>Launcher</translation>
+        <location filename="../ui/pages/SetAboutPane.qml" line="415"/>
+        <source>算了</source>
+        <translation>Never mind</translation>
     </message>
     <message>
-        <location filename="../ui/pages/SetAdvancedPane.qml" line="37"/>
-        <source>启动器内嵌登录</source>
-        <translation>Embedded sign-in</translation>
-    </message>
-    <message>
-        <location filename="../ui/pages/SetAdvancedPane.qml" line="38"/>
-        <source>在启动器窗口内完成微软登录，不弹系统浏览器</source>
-        <translation>Complete the Microsoft sign-in inside the launcher window, without opening a browser</translation>
+        <location filename="../ui/pages/SetAboutPane.qml" line="477"/>
+        <source>取消</source>
+        <translation>Cancel</translation>
     </message>
 </context>
 <context>
@@ -3234,16 +3258,6 @@
         <location filename="../ui/pages/SettingsPage.qml" line="25"/>
         <source>版本文件与资源列表的来源、并发与限速。</source>
         <translation>Sources, concurrency and speed limits for version files and resource lists.</translation>
-    </message>
-    <message>
-        <location filename="../ui/pages/SettingsPage.qml" line="26"/>
-        <source>高级</source>
-        <translation>Advanced</translation>
-    </message>
-    <message>
-        <location filename="../ui/pages/SettingsPage.qml" line="26"/>
-        <source>实验性开关。</source>
-        <translation>Experimental switches.</translation>
     </message>
     <message>
         <location filename="../ui/pages/SettingsPage.qml" line="27"/>
@@ -4934,19 +4948,9 @@
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/backend/launch_backend.cpp" line="717"/>
-        <source>未找到可用运行时，已自动安装 Java %1</source>
-        <translation>No usable runtime found. Installed Java %1</translation>
-    </message>
-    <message>
-        <location filename="../src/backend/launch_backend.cpp" line="1455"/>
-        <source>使用指定的 Java</source>
-        <translation>Using the selected Java</translation>
-    </message>
-    <message>
-        <location filename="../src/backend/launch_backend.cpp" line="1470"/>
-        <source>使用全局设置</source>
-        <translation>Using global settings</translation>
+        <location filename="../src/backend/launch_backend.cpp" line="962"/>
+        <source>本次启动使用的 Java</source>
+        <translation>Java used for this launch</translation>
     </message>
 </context>
 <context>
@@ -8620,6 +8624,11 @@
         <source>展开侧栏</source>
         <translation>Expand sidebar</translation>
     </message>
+    <message>
+        <location filename="../ui/SideBar.qml" line="80"/>
+        <source>实验性功能</source>
+        <translation>Experimental features</translation>
+    </message>
 </context>
 <context>
     <name>StagePage</name>
@@ -11478,6 +11487,94 @@ The directory of this version, including its mods, worlds and settings, will be 
     <message>
         <source>开始安装</source>
         <translation>Start installation</translation>
+    </message>
+</context>
+<context>
+    <name>ExperimentalPage</name>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="29"/>
+        <source>实验性功能</source>
+        <translation>Experimental features</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="59"/>
+        <source>窗口与界面</source>
+        <translation>Window and interface</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="62"/>
+        <source>可调整外边框</source>
+        <translation>Resizable window borders</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="63"/>
+        <source>允许拖动窗口四边及四角调整大小。关闭后保留当前尺寸。</source>
+        <translation>Drag any window edge or corner to resize. Turning this off keeps the current size.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="71"/>
+        <source>窗口大小</source>
+        <translation>Window size</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="72"/>
+        <source>当前：%1 × %2</source>
+        <translation>Current: %1 × %2</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="76"/>
+        <source>重置大小</source>
+        <translation>Reset size</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="84"/>
+        <source>折叠侧栏</source>
+        <translation>Collapse sidebar</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="85"/>
+        <source>将侧栏收成图标轨道。也可以点击侧栏顶部的品牌图标切换。</source>
+        <translation>Collapse the sidebar to icons. You can also click the brand icon at the top to toggle it.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="95"/>
+        <source>下载与安装</source>
+        <translation>Downloads and installation</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="99"/>
+        <source>Mod 实例匹配</source>
+        <translation>Mod instance matching</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="100"/>
+        <source>下载 Mod 时筛选兼容的已安装实例，选择目标实例或另存为。关闭后直接另存为。</source>
+        <translation>When downloading a Mod, find compatible installed instances and choose one or Save As. When disabled, downloads go directly to Save As.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="110"/>
+        <source>启动器</source>
+        <translation>Launcher</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="113"/>
+        <source>准备就绪时才显示</source>
+        <translation>Show when ready</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="114"/>
+        <source>若开启，启动器启动不会显示 Logo。重启启动器后生效。</source>
+        <translation>Skip the startup logo and show the launcher when it is ready. Takes effect after restarting the launcher.</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="123"/>
+        <source>启动器内嵌登录</source>
+        <translation>Embedded launcher login</translation>
+    </message>
+    <message>
+        <location filename="../ui/pages/ExperimentalPage.qml" line="124"/>
+        <source>在启动器窗口内完成微软登录，不弹系统浏览器</source>
+        <translation>Sign in to Microsoft within the launcher window without opening the system browser</translation>
     </message>
 </context>
 </TS>

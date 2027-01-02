@@ -63,6 +63,9 @@ void DownloadSession::reset() {
     m_error.clear();
     m_speed = 0;
     m_isMerged = false;
+    // 新安装会话不再继承整合包任务子会话的卡片抑制标记（否则手动重装同版本时卡片不出现）
+    suppressStandaloneCard = false;
+    modpackCardOwner.clear();
 
     // Reset old struct fields
     mcDownloadDone = false;

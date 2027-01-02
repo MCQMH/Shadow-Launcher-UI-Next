@@ -117,7 +117,7 @@ set(SOURCES
 
     # Unified backend wrapper (Phase 4)
     src/backend/shadow_backend.cpp
-    # MCQMH: Windows 系统通知（安装开始 / 出错 / 成功）
+    # MCQMH: Windows 后台安装结果通知
     src/backend/win_notify.cpp
     # MCQMH: Windows 任务栏进度条
     src/backend/win_taskbar.cpp
@@ -154,6 +154,7 @@ set(HEADERS
     src/core/modpack/modpack_parser.h
     src/core/modpack/modpack_downloader.h
     src/core/modpack/mod_download_engine.h
+    src/core/modpack/cf_download_request.h
     src/core/modpack/modpack_install_task.h
     src/core/modpack/modpack_exporter.h
     src/core/update_manager.h
@@ -303,7 +304,7 @@ set_source_files_properties(ui/pages/SetGeneralPane.qml PROPERTIES QT_RESOURCE_A
 set_source_files_properties(ui/pages/SetJavaPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetJavaPane.qml)
 set_source_files_properties(ui/pages/SetLaunchPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetLaunchPane.qml)
 set_source_files_properties(ui/pages/SetDownloadPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetDownloadPane.qml)
-set_source_files_properties(ui/pages/SetAdvancedPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetAdvancedPane.qml)
+set_source_files_properties(ui/pages/ExperimentalPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/ExperimentalPage.qml)
 set_source_files_properties(ui/pages/SetAppearancePane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetAppearancePane.qml)
 set_source_files_properties(ui/pages/SetAboutPane.qml PROPERTIES QT_RESOURCE_ALIAS pages/SetAboutPane.qml)
 set_source_files_properties(ui/pages/FavoritesPage.qml PROPERTIES QT_RESOURCE_ALIAS pages/FavoritesPage.qml)
@@ -389,7 +390,7 @@ qt_add_qml_module(ShadowLauncher
         ui/pages/SetJavaPane.qml
         ui/pages/SetLaunchPane.qml
         ui/pages/SetDownloadPane.qml
-        ui/pages/SetAdvancedPane.qml
+        ui/pages/ExperimentalPage.qml
         ui/pages/SetAppearancePane.qml
         ui/pages/SetAboutPane.qml
 )
@@ -743,6 +744,7 @@ if(SHADOW_BUILD_MODPACK_SELFTEST)
     add_executable(ModUpdatesTest
         tests/test_mod_updates.cpp
         src/core/mod_updates.cpp
+        src/core/modpack/mod_download_engine.cpp
         src/core/modpack/modpack_common.cpp
         src/core/modpack/zip_archive.cpp
         src/utils/logger.cpp
@@ -894,6 +896,7 @@ if(SHADOW_BUILD_MODPACK_SELFTEST)
     add_executable(Forge147Test
         tests/test_forge147.cpp
         src/core/mod_loader_installer.cpp
+        src/core/single_get_downloader.cpp
         src/core/http_client.cpp
         src/utils/logger.cpp
     )

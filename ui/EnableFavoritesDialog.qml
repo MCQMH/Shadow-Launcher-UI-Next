@@ -15,7 +15,7 @@ import ShadowLauncher.Next
 Popup {
     id: dlg
 
-    // 要模糊的宿主（设置页根 Item）；null 时只留红雾
+    // 要模糊的宿主（实验性功能页根 Item）；null 时只留红雾
     property var blurTarget: null
     // 设置对象（SettingsBackend），确认后由这边写 true
     property var settings: null
@@ -47,7 +47,7 @@ Popup {
     Overlay.modal: Item {
         anchors.fill: parent
 
-        // 只抓设置页那一块（不含本弹窗：Popup 的视觉父级是 overlay，不在 blurTarget 子树里）
+        // 只抓宿主页面那一块（不含本弹窗：Popup 的视觉父级是 overlay，不在 blurTarget 子树里）
         ShaderEffectSource {
             id: shot
             readonly property point origin: dlg.blurTarget ? dlg.blurTarget.mapToItem(null, 0, 0)

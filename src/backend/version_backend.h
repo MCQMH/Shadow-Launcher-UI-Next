@@ -92,6 +92,7 @@ public:
 
 signals:
     void generationChanged();
+    void taskStateChanged();
 
 private:
     QVector<InstallCard> m_cards;
@@ -316,6 +317,12 @@ public:
     void updateTaskCardAttachments(const QString& cardId, const QVariantList& mods,
                                                const QVariantList& logs, const QVariantMap& info);
     void removeTaskCard(const QString& cardId);
+    /// 清理整合包任务底层会话（target=merged 会话 id，mc=原版会话 id）。
+    /// 会话会被永久抑制为独立卡片；后台清理完成后从 m_downloadSessions 摘除。
+    void schedulePurgeModpackSessions(const QString& cardId, const QString& targetVersion,
+                                      const QString& mcVersion);
+    /// 把会话登记为当前整合包任务卡片的子会话（永久抑制独立卡片 + 记录归属）
+    void markSessionAsModpackChild(const QString& installId);
 
     // ── 整合包任务注册（ModpackInstallTask 调用）──
     // 1) 卡片原生取消控件(cancelVersionInstall)转发到任务取消回调；

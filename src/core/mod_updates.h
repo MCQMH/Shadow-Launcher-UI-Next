@@ -20,6 +20,7 @@ struct Candidate {
     QString file, current, target, source, targetFile;
     QByteArray originalSha1, targetSha1;
     QUrl url;
+    QStringList sources;
     qint64 size = 0;
 };
 
@@ -48,6 +49,14 @@ struct TransferProgress {
 };
 
 using TransferObserver = std::function<void(qsizetype index, const TransferProgress& progress)>;
+struct DownloadFile {
+    QString path;
+    QStringList sources;
+    qint64 size;
+    QByteArray sha1;
+};
+using Download = std::function<void(const QList<DownloadFile>&, Cancel, const TransferObserver&)>;
+Download downloader(const QString& cfKey);
 Fetch network(const QString& cfKey, Cancel cancel);
 Scan check(const Context& ctx, const Fetch& fetch, bool useCurseForge, Cancel cancel);
 
@@ -58,7 +67,7 @@ struct Batch {
     QString error;
 };
 Batch prepare(const Context& ctx, const QList<Candidate>& selected,
-              const Fetch& fetch, Cancel cancel, const TransferObserver& observer = {});
+              const Download& download, Cancel cancel, const TransferObserver& observer = {});
 // 在主线程重新核对实例与游戏状态之后才调用。只做文件状态检查和同卷改名。
 QString commit(const Context& ctx, const Batch& batch);
 

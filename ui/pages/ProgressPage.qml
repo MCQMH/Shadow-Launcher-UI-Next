@@ -9,15 +9,6 @@ import ShadowLauncher.Next
 Item {
     id: page
     property var toast: null
-    // 模组/资源「文件下载」：由 StageShell 统一收集，这里只负责显示
-    property var fileDl: []
-    function dlStateText(d) {
-        if (d.state === "done") return qsTr("已完成")
-        if (d.state === "skip") return qsTr("已存在，跳过")
-        if (d.state === "fail") return d.error ? qsTr("失败 · %1").arg(d.error) : qsTr("失败")
-        var pct = d.total > 0 ? Math.round(d.received / d.total * 100) : 0
-        return pct + "%" + (d.speed > 0 ? (" · " + page.fmtSpeed(d.speed)) : "")
-    }
     readonly property var b: (typeof backend !== "undefined") ? backend : null
     readonly property var importer: b ? b.modpackImporter : null
     readonly property var componentSelection: importer ? (importer.componentSelection || ({})) : ({})
@@ -75,7 +66,10 @@ Item {
         interval: 80
         onTriggered: page.revealComponentCard(true)
     }
-    onVisibleChanged: page.syncComponentSelection()
+    onVisibleChanged: {
+        if (page.visible && !page.componentSelection.token) page.recalc()
+        page.syncComponentSelection()
+    }
     onComponentSelectionChanged: page.syncComponentSelection()
     // 窗口宽度而非自身宽度：侧栏收起/展开时自身宽度会变，用它判断会在动画最后一帧
     // 突然从宽布局切到窄布局（用户看到的「最后一刻震动卡一下」）
@@ -129,7 +123,7 @@ Item {
         var out = []
         for (var i = 0; i < n; ++i) {
             var it = (typeof src.get === "function") ? src.get(i) : src[i]
-            if (it && it.show !== false) out.push(it)
+            if (it && it.show !== false && it.name) out.push(it)
         }
         return idx < out.length ? out[idx] : null
     }
@@ -140,7 +134,7 @@ Item {
         var c = 0
         for (var i = 0; i < n; ++i) {
             var it = (typeof src.get === "function") ? src.get(i) : src[i]
-            if (it && it.show !== false) c++
+            if (it && it.show !== false && it.name) c++
         }
         return c
     }
@@ -159,7 +153,7 @@ Item {
         var n = (typeof src.count === "number") ? src.count : (src.length || 0)
         for (var i = 0; i < n; ++i) {
             var it = (typeof src.get === "function") ? src.get(i) : src[i]
-            if (it && it.show !== false) out.push(it)
+            if (it && it.show !== false && it.name) out.push(it)
         }
         return out
     }
@@ -202,11 +196,13 @@ Item {
         if (!b || !b.installCardsModel) return
         var m = b.installCardsModel
         if (!m.cardDataAt) return
-        var list = [], sp = 0, run = 0, prog = 0, eta = 0
+        var list = [], dismiss = [], sp = 0, run = 0, prog = 0, eta = 0
         for (var i = 0; i < m.count; ++i) {
             var r = m.cardDataAt(i)
-            if (!r) continue
-            var done = !r.failed && (r.progress || 0) >= 1
+            if (!r || !r.iid) continue
+            // 文件字节进度可能先达到 100%，校验回调随后才结束任务。
+            var fileTask = String(r.iid).startsWith("mod:")
+            var done = !r.failed && (r.progress || 0) >= 1 && (!fileTask || !r.canCancel)
             if (done) {
                 if (!page._doneAt[r.iid]) {
                     page._doneAt[r.iid] = Date.now()
@@ -217,13 +213,16 @@ Item {
                     // 直接拿去拼 toast 会变成「导入整合包：XXX 安装完成」。先剥掉动作前缀。
                     var cleanNm = String(nm).replace(/^导入整合包[：:]\s*/, "")
                     var isFile = /\.(jar|zip|mrpack)$/i.test(cleanNm)
-                    if (page.toast) page.toast.show(isFile ? qsTr("%1 下载完成").arg(cleanNm) : qsTr("%1 安装完成").arg(cleanNm), 2600, "success")
-                    if (page.b.refreshInstalled) page.b.refreshInstalled()
+                    if (!fileTask && page.toast) page.toast.show(isFile ? qsTr("%1 下载完成").arg(cleanNm) : qsTr("%1 安装完成").arg(cleanNm), 2600, "success")
+                    if (!fileTask && page.b.refreshInstalled) page.b.refreshInstalled()
                 }
                 // 完成态必须看得见：让卡片在 100% / "已完成" 停留 2.5s 再退场。
                 // 之前 done 直接 continue —— 卡片会在同一轮（≤400ms）就被移出列表，
                 // 用户永远看不到完成态（实测 dl-ui-17：进度刚跳到 100%，整页立刻变成"当前没有下载任务"）。
-                if (Date.now() - page._doneAt[r.iid] > 2500) continue
+                if (Date.now() - page._doneAt[r.iid] > 2500) {
+                    if (fileTask) dismiss.push(r.iid)
+                    continue
+                }
             } else if (page._doneAt[r.iid]) {
                 // 同一版本第二次下载不再弹「下载完成」：_doneAt 以 iid 为键，而版本卡片的 iid 就是版本号，
                 // 第一次完成写进去后没人清，第二次就会被当成「已播报」吞掉。卡片回到未完成态必须清标记。
@@ -237,7 +236,8 @@ Item {
                     page._fadeAt[iidKey] = Date.now()
                 } else if (Date.now() - page._fadeAt[iidKey] > 3000) {
                     delete page._fadeAt[iidKey]
-                    if (page.b && page.b.dismissCard) page.b.dismissCard(r.iid)
+                    dismiss.push(r.iid)
+                    continue
                 }
             } else if (page._fadeAt[iidKey]) {
                 // 重试后恢复为进行中：清掉计时，别把它关了
@@ -246,7 +246,7 @@ Item {
             list.push({
                 // rev 每次 push 都换新值：set() 后 delegate 只重算一次步骤相关绑定
                 rev: (page._stepsRev = page._stepsRev + 1),
-                iid: r.iid, name: r.name, phase: r.phase,
+                iid: r.iid, name: r.name || r.iid, phase: r.phase,
                 progress: r.progress || 0, speed: r.speed || 0, eta: r.eta || 0,
                 steps: (r.steps || []).map(function(s) {
                     return { name: s.name, detail: s.detail, status: s.status, percentage: s.percentage, show: s.show }
@@ -264,6 +264,9 @@ Item {
                 }
             }
         }
+        // 遍历结束后再关闭终态卡片，避免后端移除行造成下一项被跳过。
+        for (var j = 0; j < dismiss.length; ++j)
+            if (page.b.dismissCard) page.b.dismissCard(dismiss[j])
         // 同步进 ListModel：已存在则原地 set（role 变化会通知 delegate），否则 append
         var seenIds = {}
         for (var n = 0; n < list.length; ++n) {
@@ -359,6 +362,8 @@ Item {
             border.color: Theme.line2
             border.width: 1
 
+            readonly property bool compactStats: width < 620
+
             // 三块统计各自固定宽度：速度/任务/剩余的数字变宽变窄都只发生在列内，
             // 列宽不参与布局，所以相邻列零位移（之前用 implicitWidth 的 Row，速度一变就互挤）。
             // 总进度列吃掉剩下的空间——它只随窗口宽度变化，与速度无关。
@@ -367,7 +372,7 @@ Item {
                 anchors.left: parent.left
                 anchors.leftMargin: 18
                 anchors.right: statsRow.left
-                anchors.rightMargin: 36
+                anchors.rightMargin: sumBar.compactStats ? 12 : 36
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 4
                 Text { text: qsTr("总进度"); color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 11 }
@@ -410,11 +415,11 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 36
+                spacing: sumBar.compactStats ? 12 : 36
 
                 // 固定列宽 + 数值 Text 固定 width 左对齐：数字长短只影响列内空白
                 Column {
-                    width: 150
+                    width: sumBar.compactStats ? 112 : 150
                     spacing: 4
                     Text { text: qsTr("总速度"); color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 11 }
                     Text {
@@ -422,13 +427,14 @@ Item {
                         text: page.fmtSpeed(page.totalSpeed)
                         color: Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 18
+                        font.pixelSize: sumBar.compactStats ? 15 : 18
                         font.weight: Font.DemiBold
+                        elide: Text.ElideRight
                         horizontalAlignment: Text.AlignLeft
                     }
                 }
                 Column {
-                    width: 104
+                    width: sumBar.compactStats ? 80 : 104
                     spacing: 4
                     Text { text: qsTr("任务"); color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 11 }
                     Text {
@@ -436,13 +442,14 @@ Item {
                         text: qsTr("%1 进行中").arg(page.runningCount)
                         color: Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 18
+                        font.pixelSize: sumBar.compactStats ? 15 : 18
                         font.weight: Font.DemiBold
+                        elide: Text.ElideRight
                         horizontalAlignment: Text.AlignLeft
                     }
                 }
                 Column {
-                    width: 132
+                    width: sumBar.compactStats ? 96 : 132
                     spacing: 4
                     Text { text: qsTr("剩余"); color: Theme.fg3; font.family: Theme.fontFamily; font.pixelSize: 11 }
                     Text {
@@ -450,61 +457,10 @@ Item {
                         text: page.remainText
                         color: Theme.fg
                         font.family: Theme.fontFamily
-                        font.pixelSize: 18
+                        font.pixelSize: sumBar.compactStats ? 15 : 18
                         font.weight: Font.DemiBold
+                        elide: Text.ElideRight
                         horizontalAlignment: Text.AlignLeft
-                    }
-                }
-            }
-        }
-
-        // 文件下载（模组/资源）：后端只发信号没有 model，条目来自 StageShell
-        Item {
-            id: dlBlock
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.top: sumBar.bottom
-            anchors.topMargin: page.fileDl.length > 0 ? 12 : 0
-            height: page.fileDl.length > 0 ? (24 + Math.min(4, page.fileDl.length) * 20) : 0
-            visible: page.fileDl.length > 0
-
-            Rectangle {
-                anchors.fill: parent
-                radius: 10
-                color: Theme.bgCard2
-                border.color: Theme.line2
-                border.width: 1
-            }
-            Column {
-                anchors.left: parent.left; anchors.leftMargin: 18
-                anchors.right: parent.right; anchors.rightMargin: 18
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 6
-                Repeater {
-                    model: page.fileDl.slice(-4).reverse()
-                    delegate: Item {
-                        width: parent.width
-                        height: 14
-                        Text {
-                            anchors.left: parent.left
-                            anchors.right: stText.left
-                            anchors.rightMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: modelData.name || qsTr("文件")
-                            color: Theme.fg2
-                            elide: Text.ElideMiddle
-                            font.family: Theme.fontFamily; font.pixelSize: 12
-                        }
-                        Text {
-                            id: stText
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: page.dlStateText(modelData)
-                            color: modelData.state === "done" ? Theme.ok
-                                 : (modelData.state === "skip" ? Theme.warn
-                                 : (modelData.state === "fail" ? Theme.dangerText : Theme.accentText))
-                            font.family: Theme.fontFamily; font.pixelSize: 12
-                        }
                     }
                 }
             }
@@ -515,7 +471,7 @@ Item {
             id: taskList
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.top: dlBlock.bottom
+            anchors.top: sumBar.bottom
             anchors.topMargin: 12
             anchors.bottom: parent.bottom
             clip: true
@@ -549,7 +505,12 @@ Item {
                 // 这里必须跟 stepsCol 用同一个条件。
                 readonly property bool choosingComponents: !isFailed && !!page.componentSelection.token
                                                            && page.componentSelection.cardId === cardIid
-                readonly property real normalBodyHeight: (isFailed ? 30 : 8) + stepCount * 23 + 12 + 32 + 12
+                readonly property bool hasActions: isFailed || cardCanCancel
+                readonly property bool hasEta: !isFailed && pv < 1 && cardEta > 0
+                readonly property bool hasFooter: hasActions || hasEta
+                readonly property int stepTopMargin: isFailed ? 30 : 8
+                readonly property int detailsHeight: (isFailed || stepCount > 0) ? stepTopMargin + stepCount * 23 : 0
+                readonly property real normalBodyHeight: detailsHeight + (hasFooter ? (detailsHeight > 0 ? 12 : 8) + 30 + 12 : 14)
                 property real choiceReveal: 0
                 onChoosingComponentsChanged: if (cardShown) choiceReveal = choosingComponents ? 1 : 0
                 Behavior on choiceReveal {
@@ -634,7 +595,7 @@ Item {
                             font.weight: Font.DemiBold
                         }
                         Text {
-                            text: tcard.ph || (tcard.isFailed ? qsTr("部分失败") : "")
+                            text: tcard.ph || (tcard.isFailed ? qsTr("部分失败") : (tcard.cardIid.startsWith("mod:") ? qsTr("下载中") : ""))
                             color: tcard.choosingComponents ? Theme.warn : (tcard.isFailed ? Theme.dangerText : Theme.fg3)
                             font.family: Theme.fontFamily
                             font.pixelSize: 11
@@ -650,7 +611,7 @@ Item {
                     Text {
                         // 失败/取消不再伪造 "0 MB/s"：那读起来像"正在下但很慢"，
                         // 实际是已经停了。只报停在了百分之几，用户才知道还剩多少要补。
-                        text: tcard.isFailed || tcard.choosingComponents ? (Math.round(tcard.pv * 100) + "%")
+                        text: tcard.isFailed || tcard.choosingComponents || (!tcard.cardCanCancel && tcard.pv >= 1) ? (Math.round(tcard.pv * 100) + "%")
                               : (page.fmtSpeed(tcard.sp) + " · "
                                  + Math.round(tcard.pv * 100) + "%")
                         color: tcard.choosingComponents ? Theme.warn : (tcard.isFailed ? Theme.dangerText : Theme.accentText)
@@ -735,7 +696,7 @@ Item {
                         anchors.right: parent.right
                         anchors.rightMargin: 14
                         anchors.top: parent.top
-                        anchors.topMargin: tcard.isFailed ? 30 : 8
+                        anchors.topMargin: tcard.stepTopMargin
                         spacing: 0
                         Repeater {
                             // 步骤数必须动态：合并安装 = MC 4 步 + 加载器 3~4 步，写死 4 会把
@@ -809,7 +770,8 @@ Item {
                         anchors.rightMargin: 14
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 18
-                        text: tcard.isFailed ? "" : page.fmtEta(tcard.cardEta)
+                        visible: tcard.hasEta
+                        text: page.fmtEta(tcard.cardEta)
                         color: Theme.fg3
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
@@ -817,6 +779,7 @@ Item {
 
                     // 操作行
                     Row {
+                        visible: tcard.hasActions
                         anchors.left: parent.left
                         anchors.leftMargin: 14
                         anchors.right: parent.right
@@ -847,8 +810,13 @@ Item {
                             danger: true
                             iconName: "x"
                             text: qsTr("取消")
-                            onClicked: if (page.b && page.b.cancelVersionInstall)
-                                           page.b.cancelVersionInstall(tcard.cardIid)
+                            onClicked: {
+                                if (page.b && page.b.cancelVersionInstall)
+                                    page.b.cancelVersionInstall(tcard.cardIid)
+                                // 取消即销毁卡片（后端同步移除任务卡）：立刻收一轮
+                                // 模型，不等 400ms 轮询，避免卡片/转圈滞留。
+                                page.recalc()
+                            }
                         }
                         // 失败/取消后的卡片必须能关掉：自动退场之外，这里再给一个立即关闭的入口，
                         // 走后端已有的 dismissCard(installId)。
@@ -892,13 +860,16 @@ Item {
                         if (page.importer && tcard.choosingComponents)
                             page.importer.confirmComponentSelection(token, indexes)
                     }
-                    onCancelled: if (page.importer && tcard.choosingComponents) page.importer.cancelImport()
+                    onCancelled: {
+                        if (page.importer && tcard.choosingComponents) page.importer.cancelImport()
+                        page.recalc()
+                    }
                 }
             }
 
             Text {
                 anchors.centerIn: parent
-                visible: cardModel.count === 0 && page.fileDl.length === 0
+                visible: cardModel.count === 0
                 text: qsTr("当前没有下载任务")
                 color: Theme.fg3
                 font.family: Theme.fontFamily

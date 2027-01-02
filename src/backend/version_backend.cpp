@@ -363,7 +363,11 @@ VersionBackend::VersionBackend(QObject* parent)
 
 
 
-VersionBackend::~VersionBackend() = default;
+VersionBackend::~VersionBackend()
+{
+    if (m_verifyWorker) m_verifyWorker->cancel();
+    if (m_verifyThread) m_verifyThread->quit();
+}
 
 
 
@@ -808,6 +812,11 @@ void VersionBackend::installVersion(const QString& versionId)
                 // 同样是「下载在跑、卡片不见」。新装必须从干净状态开始。
                 if (ds->mcDownloadDone || ds->isFailed() || ds->totalProgress() >= 0.999) {
                     ds->reset();
+                }
+                // 整合包任务底层 MC 会话：绝不作为独立版本卡片展示
+                if (isModpackSessionSuppressed(versionId)) {
+                    ds->suppressStandaloneCard = true;
+                    ds->modpackCardOwner = m_modpackCardId;
                 }
                 {
                     const auto plan = ShadowLauncher::LoaderPlan::make(QStringLiteral("vanilla"));
@@ -1719,7 +1728,10 @@ void VersionBackend::cancelVersionInstall(const QString& versionId)
 
     // ── 整合包任务卡片：原生取消控件转发到任务（任务自行回滚/收尾）──
     if (versionId == m_modpackCardId && m_modpackCancelHandler) {
-        m_modpackCancelHandler();
+        // 拷贝一份：任务 cancel() 会立即 removeTaskCard 并清空 m_modpackCancelHandler，
+        // 不能在本帧销毁正在执行的 std::function。
+        auto handler = m_modpackCancelHandler;
+        handler();
         return;
     }
 
@@ -1752,6 +1764,13 @@ void VersionBackend::cancelVersionInstall(const QString& versionId)
     // MC downloads to a shared temp dir (shared across contexts with same mcVersion).
     // destroyMergedContext deletes temp dir only when last user goes.
     if (m_mergedContexts.contains(versionId)) {
+        // 整合包任务取消：底层合并会话立即永久打标，稍后换新任务也不得复活卡片
+        if (auto* mcCancelDs = dlSession(versionId);
+            mcCancelDs && (mcCancelDs->suppressStandaloneCard || isModpackSessionSuppressed(versionId))) {
+            mcCancelDs->suppressStandaloneCard = true;
+            if (mcCancelDs->modpackCardOwner.isEmpty())
+                mcCancelDs->modpackCardOwner = m_modpackCardId;
+        }
         QString mcVer;
         QString ctxTempDir;   // 先把目录抄出来：installer->cancel() 可能同步触发 finished 销毁 ctx
         auto* ctx = m_mergedContexts.value(versionId, nullptr);
@@ -2011,6 +2030,11 @@ void VersionBackend::cancelVersionInstall(const QString& versionId)
 
         auto* jsonDs = dlSession(resolvedId);
         if (jsonDs && !jsonDs->isMerged()) {
+            if (jsonDs->suppressStandaloneCard || isModpackSessionSuppressed(resolvedId)) {
+                jsonDs->suppressStandaloneCard = true;
+                if (jsonDs->modpackCardOwner.isEmpty())
+                    jsonDs->modpackCardOwner = m_modpackCardId;
+            }
             jsonDs->markFailed(tr("已取消"));
             jsonDs->resetSpeed();
             finishStepsAsTerminal(resolvedId, QStringLiteral("failed"));
@@ -2040,6 +2064,11 @@ void VersionBackend::cancelVersionInstall(const QString& versionId)
 
     auto* cancelDs = dlSession(resolvedId);
     if (cancelDs && !cancelDs->isMerged()) {
+        if (cancelDs->suppressStandaloneCard || isModpackSessionSuppressed(resolvedId)) {
+            cancelDs->suppressStandaloneCard = true;
+            if (cancelDs->modpackCardOwner.isEmpty())
+                cancelDs->modpackCardOwner = m_modpackCardId;
+        }
         cancelDs->markFailed(tr("已取消"));
         cancelDs->resetSpeed();
         // 取消后步骤必须一起收尾，否则卡片写「已取消」、步骤还在 18%/active 转圈
@@ -4704,7 +4733,7 @@ void VersionBackend::verifyVersion(const QString& versionId)
 
     // ── Create worker + thread ──
 
-    m_verifyThread = new QThread(this);
+    m_verifyThread = new QThread;
 
     m_verifyWorker = new VerifyWorker;
 
@@ -4825,6 +4854,12 @@ void VersionBackend::verifyVersion(const QString& versionId)
 
 
 
+                // 先交还线程所有权，终态信号的同步接收者可能马上发起下一次校验。
+                QThread* thread = m_verifyThread;
+                m_verifyThread = nullptr;
+                m_verifyWorker = nullptr;
+                if (thread) thread->quit();
+
                 // 顺序同理：先清 running 再改阶段，前端才会收到 running=false
                 m_verifyRunning.storeRelease(0);
 
@@ -4836,24 +4871,6 @@ void VersionBackend::verifyVersion(const QString& versionId)
                     emit verifyFinished(allPassed);
 
 
-
-                // Cleanup worker + thread
-
-                m_verifyWorker->deleteLater();
-
-                m_verifyWorker = nullptr;
-
-                if (m_verifyThread) {
-
-                    m_verifyThread->quit();
-
-                    m_verifyThread->wait(3000);
-
-                    m_verifyThread->deleteLater();
-
-                    m_verifyThread = nullptr;
-
-                }
 
                 // 排空待校验请求（并发守卫期间进来的那个）：不排空就永久挂着
                 drainPendingVerify();
@@ -4871,6 +4888,9 @@ void VersionBackend::verifyVersion(const QString& versionId)
     connect(m_verifyThread, &QThread::finished,
 
             m_verifyWorker, &QObject::deleteLater);
+
+    connect(m_verifyThread, &QThread::finished,
+            m_verifyThread, &QObject::deleteLater);
 
     m_verifyThread->start();
 
@@ -6187,6 +6207,10 @@ if (!loaderDlUrl.isEmpty()) {
         // downloadWithReply 下载到临时文件（>4MB 自动分片，驿道内建停滞检测/重试）；
         // 完成回调读入内存 → handleLoaderData（原语义完整保留：进度/100KB 校验/fallback/取消）。
         auto handleLoaderData = [this, installName, loaderType, mcVersion, loaderVersion, forgeInstallerBranch, loaderDlStepIdx, ctx](const QByteArray& data) {
+            if (!ctx || ctx->abandoned || ctx->failed) {
+                qCInfo(logVersion) << QStringLiteral("[Coordinator] Loader 回调到达时任务已取消，忽略: %1").arg(installName);
+                return;
+            }
             if (data.size() < 102400) {
                 qWarning() << "[Coordinator] Loader download too small:" << data.size();
                 updateStep(installName, loaderDlStepIdx, QStringLiteral("failed"), 0, data.size(), 0);
@@ -6320,6 +6344,12 @@ if (!loaderDlUrl.isEmpty()) {
                     if (ctx) ctx->loaderDlHandle = nullptr;
                     if (auto* ds = dlSession(installName))
                         ds->loaderDownloadActive = false;   // 2026-08-15 复位
+                    // 取消/失败后上下文已废弃：丢弃结果，绝不再触发验证/安装回调
+                    // （ctx 与 installer 已标记 abandoned，继续调用会落到悬垂对象上崩溃）
+                    if (!ctx || ctx->abandoned || ctx->failed) {
+                        QFile::remove(tmpPath);
+                        return;
+                    }
                     if (!ok) {
                         qWarning() << "[Coordinator] Loader download failed (驿道):" << err;
                         QFile::remove(tmpPath);
@@ -6409,6 +6439,7 @@ if (!loaderDlUrl.isEmpty()) {
                 auto fbIdx = QSharedPointer<int>::create(0);
                 auto tryFb = QSharedPointer<std::function<void()>>::create();
                 *tryFb = [=]() {
+                    if (!ctx || ctx->abandoned || ctx->failed) return;
                     if (*fbIdx >= fallbackUrls.size()) {
                         if (ctx->failed) {
                             // 取消中：不再 fallback / 不再收尾（取消分支已处理卡片与通知）
@@ -6902,6 +6933,8 @@ ModLoaderInstaller* VersionBackend::createLoaderInstaller(const QString& install
     m_mlInstallers[installId] = ml;
 
     ml->setGameDir(m_gameDir);
+    ml->setLibraryCacheDirs({}, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                                + QStringLiteral("/shadow/cache/mc/SHA-1"));
     // 2026-08-15：加载器安装器库/依赖库下载默认镜像优先（不跟随全局 fileSource）
     // 加载器安装器/依赖库 = LoaderArtifact 类：routeFor 对该类固定镜像优先、忽略全局
     // fileSource（MC 文件与加载器 Maven 是两个宿主集合，见 source_policy.h）。
@@ -7214,6 +7247,11 @@ DownloadSession* VersionBackend::ensureSession(const QString& installId) {
     if (m_downloadSessions.contains(installId))
         return m_downloadSessions[installId];
     auto* ds = new DownloadSession(installId, this);
+    // 整合包任务进行中创建/复用的目标会话永久打标：任务卡消失后也不允许独立复活成版本卡片
+    if (isModpackSessionSuppressed(installId)) {
+        ds->suppressStandaloneCard = true;
+        ds->modpackCardOwner = m_modpackCardId;
+    }
     // 2026-08-19：快照"安装前该版本是否已存在"——外部共享目录新装版本强制隔离判定用。
     // 版本 JSON 尚不存在 = 本次是新建版本 → finishInstall 时打 .isolated 标记。
     ds->versionExistedBeforeInstall = QFileInfo::exists(
@@ -7956,6 +7994,13 @@ void VersionBackend::failResourceCard(const QString& cardId, const QString& erro
         if (row >= 0)
             m_installCardsModel->updateRow(row, resourceCardToInstallCard(cardId));
     }
+    // 独立文件任务即使在进度页未打开时也要收尾，避免日后切页出现历史失败卡。
+    if (cardId.startsWith(QStringLiteral("mod:"))) {
+        QTimer::singleShot(3500, this, [this, cardId]() {
+            if (m_extraCards.value(cardId).value(QStringLiteral("failed")).toBool())
+                removeResourceCard(cardId);
+        });
+    }
 }
 
 
@@ -7977,6 +8022,14 @@ void VersionBackend::completeResourceCard(const QString& cardId) {
         int row = m_installCardsModel->findRowByIid(cardId);
         if (row >= 0)
             m_installCardsModel->updateRow(row, resourceCardToInstallCard(cardId));
+    }
+    if (cardId.startsWith(QStringLiteral("mod:"))) {
+        QTimer::singleShot(3000, this, [this, cardId]() {
+            const auto card = m_extraCards.value(cardId);
+            if (!card.isEmpty() && !card.value(QStringLiteral("failed")).toBool()
+                && !card.value(QStringLiteral("canCancel"), true).toBool())
+                removeResourceCard(cardId);
+        });
     }
 }
 
@@ -8102,11 +8155,40 @@ void VersionBackend::updateTaskCardAttachments(const QString& cardId, const QVar
 
 void VersionBackend::removeTaskCard(const QString& cardId)
 {
+    const QVariantMap cardData = m_taskCards.value(cardId);
+    QString modpackTarget = cardData.value(QStringLiteral("modpackTarget")).toString();
+    QString modpackMc = cardData.value(QStringLiteral("modpackMc")).toString();
+    const bool isModpackCard = cardData.contains(QStringLiteral("modpackTarget"))
+                               || cardId.startsWith(QStringLiteral("modpack-"))
+                               || cardId == m_modpackCardId;
+    if (cardId == m_modpackCardId) {
+        if (modpackTarget.isEmpty()) modpackTarget = m_modpackTargetVersion;
+        if (modpackMc.isEmpty()) modpackMc = m_modpackMcVersion;
+    }
     m_taskCards.remove(cardId);
     if (m_installCardsModel) {
         int row = m_installCardsModel->findRowByIid(cardId);
         if (row >= 0)
             m_installCardsModel->removeRow(row);
+    }
+    if (isModpackCard) {
+        // 任务卡消失后，它底下的 MC/合并会话永久脱离独立卡片展示；
+        // 不依赖「当前 m_modpackCardId」——新旧任务重叠时旧卡也必须正确清理自己的会话。
+        for (const QString& sid : {modpackTarget, modpackMc}) {
+            if (sid.isEmpty()) continue;
+            if (auto* ds = dlSession(sid)) {
+                if (ds->modpackCardOwner.isEmpty() || ds->modpackCardOwner == cardId) {
+                    ds->suppressStandaloneCard = true;
+                    ds->modpackCardOwner = cardId;
+                }
+            }
+            if (m_installCardsModel && sid != cardId) {
+                const int row = m_installCardsModel->findRowByIid(sid);
+                if (row >= 0) m_installCardsModel->removeRow(row);
+            }
+        }
+        if (!modpackTarget.isEmpty() || !modpackMc.isEmpty())
+            schedulePurgeModpackSessions(cardId, modpackTarget, modpackMc);
     }
     if (cardId == m_modpackCardId) {
         m_modpackCardId.clear();
@@ -8114,6 +8196,62 @@ void VersionBackend::removeTaskCard(const QString& cardId)
         m_modpackMcVersion.clear();
         m_modpackCancelHandler = nullptr;
     }
+}
+
+void VersionBackend::markSessionAsModpackChild(const QString& installId)
+{
+    if (installId.isEmpty() || m_modpackCardId.isEmpty()) return;
+    if (auto* ds = dlSession(installId)) {
+        ds->suppressStandaloneCard = true;
+        ds->modpackCardOwner = m_modpackCardId;
+    }
+}
+
+void VersionBackend::schedulePurgeModpackSessions(const QString& cardId,
+                                                   const QString& targetVersion,
+                                                   const QString& mcVersion)
+{
+    if (targetVersion.isEmpty() && mcVersion.isEmpty()) return;
+    QPointer<VersionBackend> self(this);
+    auto tries = std::make_shared<int>(0);
+    auto purge = std::make_shared<std::function<void()>>();
+    *purge = [self, cardId, targetVersion, mcVersion,
+              wp = std::weak_ptr<std::function<void()>>(purge), tries]() {
+        if (!self) return;
+        bool waiting = false;
+        for (const QString& sid : {targetVersion, mcVersion}) {
+            if (sid.isEmpty()) continue;
+            auto* sds = self->dlSession(sid);
+            if (!sds) continue;
+            // 会话已被新任务/手动安装接管（归属换了或抑制标记被 reset 清掉）→ 不归本次清理
+            if (!sds->modpackCardOwner.isEmpty() && sds->modpackCardOwner != cardId)
+                continue;
+            if (!sds->suppressStandaloneCard && sds->modpackCardOwner.isEmpty())
+                continue;
+            const bool busy = self->m_mergedContexts.contains(sid)
+                              || self->m_activeIds.contains(sid);
+            if (busy && *tries < 60) { waiting = true; continue; }
+            sds->suppressStandaloneCard = true;
+            self->m_downloadSessions.remove(sid);
+            sds->deleteLater();
+            self->m_dlStates.remove(sid);
+            self->m_pendingImports.remove(sid);
+            if (self->m_installCardsModel) {
+                const int row = self->m_installCardsModel->findRowByIid(sid);
+                if (row >= 0) self->m_installCardsModel->removeRow(row);
+            }
+            self->destroyMergedContext(sid);
+            qCInfo(logVersion) << QStringLiteral("[卡片] 已清理整合包任务底层会话: %1").arg(sid);
+        }
+        if (waiting) {
+            ++(*tries);
+            if (auto keep = wp.lock())
+                QTimer::singleShot(1000, self.data(), [keep]() { (*keep)(); });
+        }
+    };
+    // 旧会话可能仍有取消后迟到的网络/安装回调；等任务收尾窗口过去再摘除，
+    // 期间会话已永久抑制为独立卡片，不会在进度页复活。
+    QTimer::singleShot(60000, this, [purge]() { (*purge)(); });
 }
 
 void VersionBackend::setTaskCardRetry(const QString& cardId, bool canRetry, const QString& error)
@@ -8167,6 +8305,14 @@ void VersionBackend::updateModpackCardTargets(const QString& targetVersion, cons
 {
     m_modpackTargetVersion = targetVersion;
     m_modpackMcVersion = mcVersion;
+    if (!m_modpackCardId.isEmpty() && m_taskCards.contains(m_modpackCardId)) {
+        QVariantMap m = m_taskCards.value(m_modpackCardId);
+        m[QStringLiteral("modpackTarget")] = targetVersion;
+        m[QStringLiteral("modpackMc")] = mcVersion;
+        m_taskCards.insert(m_modpackCardId, m);
+    }
+    markSessionAsModpackChild(targetVersion);
+    markSessionAsModpackChild(mcVersion);
 }
 
 bool VersionBackend::isModpackSessionSuppressed(const QString& installId) const
@@ -8379,9 +8525,11 @@ void InstallCardModel::updateProgressAndSpeed(int row, qreal progress, qint64 sp
     if (row < 0 || row >= m_cards.size()) return;
     // Poll 模式下只更新内部字段，不发射 dataChanged
     // QML 端通过 Timer 轮询 cardData() 获取最新值
+    const bool completionChanged = (m_cards[row].progress >= 1.0) != (progress >= 1.0);
     m_cards[row].progress = progress;
     m_cards[row].speed = speed;
     if (etaSeconds >= 0) m_cards[row].etaSeconds = etaSeconds;
+    if (completionChanged) emit taskStateChanged();
 }
 
 const InstallCard* InstallCardModel::cardAt(int row) const {
@@ -8396,7 +8544,11 @@ void InstallCardModel::setLiveSpeedProvider(std::function<qint64(int row)> provi
 void InstallCardModel::updateRow(int row, const InstallCard& card) {
     if (row < 0 || row >= m_cards.size()) return;
     // Poll 模式：只更新字段，不发射 dataChanged
+    const auto& old = m_cards[row];
+    const bool stateChanged = old.failed != card.failed || old.canCancel != card.canCancel
+        || ((old.progress >= 1.0) != (card.progress >= 1.0));
     m_cards[row] = card;
+    if (stateChanged) emit taskStateChanged();
 }
 
 // ── 原地更新步骤列表，保持 QVariantList 身份不变 ──
@@ -9275,48 +9427,12 @@ void VersionBackend::dismissCard(const QString& installId)
     // ── 整合包任务卡片：关闭即移除卡片并清注册 ──
     // 若任务仍注册（进行中/待重试加载器）：先触发任务取消（放弃=回滚清理），再移除卡片
     if (m_taskCards.contains(installId)) {
-        const bool isModpackCard = (installId == m_modpackCardId);
-        const QString modTarget = m_modpackTargetVersion;
-        const QString modMc = m_modpackMcVersion;
-        const bool terminal = !m_taskCards.value(installId).value(QStringLiteral("canCancel"), true).toBool();
-        if (isModpackCard && m_modpackCancelHandler) {
+        if (installId == m_modpackCardId && m_modpackCancelHandler) {
             qCInfo(logVersion) << QStringLiteral("[卡片] 关闭整合包任务卡片，触发取消/清理 card=%1").arg(installId);
-            m_modpackCancelHandler();
+            auto handler = m_modpackCancelHandler;
+            handler();
         }
         removeTaskCard(installId);
-        if (isModpackCard) {
-            // 2026-12-17：任务卡消失后，它底下的合并会话/原版会话也一并清理。
-            // 旧实现只 removeTaskCard，底层会话留在 m_downloadSessions 里；下次开始新的下载时
-            // setInstallPhase 发现卡片列表为空 → rebuildInstallCards() → 把这个已完成的
-            // 会话当成独立版本卡片重建出来 → 已消失的整合包卡片「复活」并再显示一次安装完成。
-            QPointer<VersionBackend> self(this);
-            auto purge = std::make_shared<std::function<void()>>();
-            *purge = [self, modTarget, modMc, purge]() {
-                if (!self) return;
-                for (const QString& sid : { modTarget, modMc }) {
-                    if (sid.isEmpty()) continue;
-                    auto* sds = self->dlSession(sid);
-                    if (!sds) continue;
-                    if (sds->isMerged() || self->m_activeIds.contains(sid)) {
-                        // 取消仍在异步收尾：稍后再试
-                        QTimer::singleShot(1000, self.data(), [purge]() { (*purge)(); });
-                        continue;
-                    }
-                    self->m_downloadSessions.remove(sid);
-                    sds->deleteLater();
-                    self->m_dlStates.remove(sid);
-                    self->m_pendingImports.remove(sid);
-                    if (self->m_installCardsModel) {
-                        const int row = self->m_installCardsModel->findRowByIid(sid);
-                        if (row >= 0) self->m_installCardsModel->removeRow(row);
-                    }
-                    self->destroyMergedContext(sid);
-                    qCInfo(logVersion) << QStringLiteral("[卡片] 已清理整合包任务底层会话: %1").arg(sid);
-                }
-            };
-            if (terminal) (*purge)();
-            else QTimer::singleShot(3000, this, [purge]() { (*purge)(); });
-        }
         return;
     }
 
@@ -9768,6 +9884,8 @@ MergedInstallContext* VersionBackend::createMergedContext(const QString& install
     // Create ModLoaderInstaller (redirected to temp dir)
     ctx->installer = new ModLoaderInstaller(this);
     ctx->installer->setGameDir(ctx->tempDir);
+    ctx->installer->setLibraryCacheDirs(m_gameDir, QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                                            + QStringLiteral("/shadow/cache/mc/SHA-1"));
     // 2026-08-15：加载器安装器库/依赖库下载默认镜像优先（不跟随全局 fileSource）
     ctx->installer->setPreferOfficial(SourcePolicy::routeFor(
         SourcePolicy::RequestClass::LoaderArtifact,
@@ -10202,6 +10320,11 @@ DownloadSession* VersionBackend::prepareMergedSession(const QString& installName
 {
     auto* ds = ensureSession(installName);
     if (!ds) return nullptr;
+    if (isModpackSessionSuppressed(installName)) {
+        ds->suppressStandaloneCard = true;
+        if (ds->modpackCardOwner.isEmpty())
+            ds->modpackCardOwner = m_modpackCardId;
+    }
     ds->clearFailure();
     ds->setMerged(true);
     ds->mcVersion = mcVersion;
@@ -10278,7 +10401,7 @@ void VersionBackend::destroyMergedContext(const QString& installId)
     // （解压/复制/java 安装器）时不能删目录，否则访问冲突崩溃（0xc0000005）
     const bool workerBusy = ctx->installer
         && (ctx->installer->installWorkerBusy() || ctx->installer->bootstrapperRunning()
-            || ctx->installer->syncInstallRunning());
+            || ctx->installer->syncInstallRunning() || ctx->installer->installerLibsCleanupPending());
     if (!ctx->tempDir.isEmpty() && lastUser && !workerBusy) {
         // ── 2026-11-14：删除搬到后台线程 ──
         // 原实现在主线程 d.removeRecursively() 删整个合并临时目录
@@ -10301,7 +10424,7 @@ void VersionBackend::destroyMergedContext(const QString& installId)
                 qCWarning(logVersion) << QStringLiteral("[追踪] 后台清理未完成，留待孤儿清扫: %1").arg(dir);
             }
         });
-    } else if (workerBusy) {
+    } else if (!ctx->tempDir.isEmpty() && lastUser && workerBusy) {
         // ── 取消后临时目录必须清干净（2026-11-05 实测：取消一次留下 673MB / 4048 文件）──
         // 旧实现只是"跳过"，把清理甩给下次启动的 TempTracker::cleanupOrphans()。
         // 用户取消后看到的是"磁盘上还压着半个游戏"，这就是没清干净。
@@ -10337,16 +10460,6 @@ void VersionBackend::destroyMergedContext(const QString& installId)
         timer->start();
     }
 
-    // Delete owned children
-    if (ctx->mcDownloader) {
-        ctx->mcDownloader->disconnect();
-        ctx->mcDownloader->deleteLater();
-    }
-    if (ctx->installer) {
-        ctx->installer->disconnect();
-        ctx->installer->deleteLater();
-    }
-
     // ── 延迟销毁（2026-11-05 取消崩溃修复）──
     // 实测：cancel 后 ctx 在 0.9s 被 delete，而驿道安装器分片下载在 1.4s 后才重新启动，
     // 其完成回调解引用已释放的 ctx → 0xFFFFFFFFFFFFFFFF 读冲突崩溃。
@@ -10354,6 +10467,21 @@ void VersionBackend::destroyMergedContext(const QString& installId)
     // 再把 delete 推迟 30s，覆盖所有在途请求与重试定时器。
     ctx->failed = true;
     ctx->abandoned = true;
+
+    // Delete owned children
+    if (ctx->mcDownloader) {
+        ctx->mcDownloader->disconnect();
+        ctx->mcDownloader->deleteLater();
+    }
+    // installer 必须与 ctx 同寿命延迟释放：取消发生在加载器主文件下载中时，
+    // 驿道完成回调可能晚于取消到达并调用 ctx->installer->installForgeFromData；
+    // 旧实现立即 deleteLater(installer) → 回调落到已释放对象（悬垂 this）→ 崩溃。
+    if (auto* install = ctx->installer) {
+        install->disconnect();
+        QTimer::singleShot(30000, this, [install]() {
+            if (install) install->deleteLater();
+        });
+    }
     QTimer::singleShot(30000, this, [ctx]() {
         delete ctx;
     });

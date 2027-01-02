@@ -41,7 +41,7 @@ Item {
         radius: Theme.rMd
         color: root.bare ? "transparent" : Theme.bgCard2
         border.width: root.bare ? 0 : 1
-        border.color: root.danger ? Theme.bgHover : Theme.line
+        border.color: root.danger ? Theme.bgHover : Theme.line2
         clip: true
 
         Column {

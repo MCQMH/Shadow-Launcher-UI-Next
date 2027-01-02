@@ -44,6 +44,9 @@ public:
     /// 注意：m_process 在构造函数里就创建了，不能拿它判断；要看 m_detached。
     /// 幽灵进程的退出不会发 finished 信号，必须由 LaunchBackend 轮询 PID 才能感知。
     bool isDetached() const { return m_detached; }
+    // 安装目标筛选与启动路径共用运行库规则和 Maven 路径解析。
+    static bool shouldIncludeLibrary(const QJsonObject& lib);
+    static QString resolveLibraryPath(const QJsonObject& lib, const QString& librariesDir);
 
     // ---- Configuration ----
     void setGameDir(const QString& dir) { m_gameDir = dir; }
