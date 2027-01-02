@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Effects
 import ShadowLauncher.Next
 
@@ -460,6 +460,7 @@ Item {
 
             GridView {
             id: grid
+                ScrollBar.vertical: SScrollBar {}
             anchors.fill: parent
             clip: true
             model: listModel

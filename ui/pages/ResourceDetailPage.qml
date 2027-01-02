@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import QtQuick
 import QtQuick.Window
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import ShadowLauncher.Next
 
@@ -2192,15 +2192,8 @@ Item {
                     interactive: true
                     boundsBehavior: Flickable.StopAtBounds
                     // 滚动条沿用 VsExportPane 的样式（细轨道 + bgHover 滑块），保持全项目一致
-                    ScrollBar.vertical: ScrollBar {
+                    ScrollBar.vertical: SScrollBar {
                         id: oldBar
-                        policy: ScrollBar.AsNeeded
-                        width: 6
-                        contentItem: Rectangle {
-                            radius: 3
-                            color: Theme.bgHover
-                            implicitWidth: 6
-                        }
                     }
                     delegate: Item {
                         id: row   // 下面底色/竖条都要读 row.picked；少了这个 id，绑定求值失败会静默落回白色
@@ -2282,6 +2275,7 @@ Item {
                 }
                 ListView {
                     id: depList
+                    ScrollBar.vertical: SScrollBar {}
                     anchors.left: parent.left; anchors.right: parent.right
                     anchors.top: parent.top; anchors.topMargin: 44
                     height: page.deps.length * 44

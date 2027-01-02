@@ -3,7 +3,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Window
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import ShadowLauncher.Next
 
 // 收藏页（MCQMH）
@@ -1073,6 +1073,7 @@ Item {
 
                         GridView {
                             id: grid
+                            ScrollBar.vertical: SScrollBar {}
                             anchors.fill: parent
                             anchors.leftMargin: page.padH
                             anchors.rightMargin: page.padH
@@ -1503,6 +1504,7 @@ Item {
         contentItem: Item {
             ListView {
                 id: instView
+                ScrollBar.vertical: SScrollBar {}
                 anchors.fill: parent
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds

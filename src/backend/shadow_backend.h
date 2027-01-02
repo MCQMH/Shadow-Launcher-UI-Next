@@ -737,6 +737,17 @@ public:
     /// 启/禁用光影包（x.zip ↔ x.zip.disabled，游戏只扫 *.zip）
     Q_INVOKABLE bool setShaderPackEnabled(const QString& filename, const QString& versionId = {}, bool enabled = true);
     Q_INVOKABLE bool importMod(const QString& filePath, const QString& versionId = {});
+    // MCQMH: 拖入安装用。inspectModFile 读名字/描述/图标/加载器/游戏版本要求（不落盘）；
+    // importModFileOverwrite 按覆盖语义装进 mods/（同名连同 .disabled 副本一起替换）。
+    Q_INVOKABLE QVariantMap inspectModFile(const QString& filePath);
+    Q_INVOKABLE bool importModFileOverwrite(const QString& filePath, const QString& versionId = {});
+    // 下载列表的任务卡（VersionBackend 的 resource-card 通道）。拖入 Mod 的安装任务要出现在
+    // 「下载进度」里，但 QML 侧只拿得到 installCardsModel（只读），拿不到 versionBackend 指针，
+    // 所以在这里开四个薄转发。iid 用 "mod:" 前缀 —— 后端与下载页都靠它把卡片当文件任务自动退场。
+    Q_INVOKABLE void addResourceCard(const QString& cardId, const QString& displayName);
+    Q_INVOKABLE void updateResourceCard(const QString& cardId, qreal progress, const QString& status, qint64 speed = 0);
+    Q_INVOKABLE void completeResourceCard(const QString& cardId);
+    Q_INVOKABLE void failResourceCard(const QString& cardId, const QString& error);
 
     // ── 全局拖入识别 ────────────────────────────────────────────────
     // 用户从任何位置把文件/链接拖进启动器，都需要先回答"这是什么"。

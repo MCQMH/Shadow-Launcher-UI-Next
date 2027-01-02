@@ -3392,6 +3392,47 @@ bool ShadowBackend::importMod(const QString& filePath, const QString& versionId)
     return m_localMods->importMod(filePath, versionId);
 }
 
+// MCQMH: 拖入安装前的「这是什么 Mod」查询
+QVariantMap ShadowBackend::inspectModFile(const QString& filePath)
+{
+    if (!m_localMods) {
+        QVariantMap out;
+        out[QStringLiteral("ok")] = false;
+        out[QStringLiteral("error")] = QStringLiteral("本地 Mod 管理器未就绪");
+        return out;
+    }
+    return m_localMods->inspectModFile(filePath);
+}
+
+void ShadowBackend::addResourceCard(const QString& cardId, const QString& displayName)
+{
+    if (m_version) m_version->addResourceCard(cardId, displayName);
+}
+
+void ShadowBackend::updateResourceCard(const QString& cardId, qreal progress,
+                                       const QString& status, qint64 speed)
+{
+    if (m_version) m_version->updateResourceCard(cardId, progress, status, speed);
+}
+
+void ShadowBackend::completeResourceCard(const QString& cardId)
+{
+    if (m_version) m_version->completeResourceCard(cardId);
+}
+
+void ShadowBackend::failResourceCard(const QString& cardId, const QString& error)
+{
+    if (m_version) m_version->failResourceCard(cardId, error);
+}
+
+// MCQMH: 拖入安装（覆盖语义）
+bool ShadowBackend::importModFileOverwrite(const QString& filePath, const QString& versionId)
+{
+    if (!m_localMods) return false;
+    QString err;
+    return m_localMods->importModFileOverwrite(filePath, versionId, &err);
+}
+
 bool ShadowBackend::importResourcePack(const QString& filePath, const QString& versionId)
 {
     if (!m_localMods) return false;
