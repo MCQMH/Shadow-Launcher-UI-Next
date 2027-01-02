@@ -23,6 +23,15 @@ Item {
     readonly property int padH: 24
     readonly property int winBtnReserve: 84   // 右上角是窗口自己的最小化/关闭，留出来
     readonly property int pageSize: 9
+    // ── 排版自适应（MCQMH）──
+    // 窄窗切单列列表：3 列挤到 ~150px 时标题会被 elide 成「…」，底部「下载量 日期 来源」会叠字。
+    readonly property int cellGap: 14
+    readonly property int minCellW: 300
+    function colsFor(avail) {
+        if (avail <= 0) return 1
+        var n = Math.floor((avail + page.cellGap) / (page.minCellW + page.cellGap))
+        return Math.max(1, Math.min(3, n))
+    }
 
     // ── 数据 ──
     // item: { key, type, slug, source, title, zh, desc, icon, dl, date, ver, folders:[id] }
@@ -391,9 +400,7 @@ Item {
         page.pendingDetails = ({})
         jobWatch.restart()
         var done = page.results.length
-        page.stageText = qsTr("正在安装 %1/%2 · %3（%4）")
-            .arg(done + 1).arg(done + page.queue.length + 1)
-            .arg(it.title).arg(page.typeLabel(it.type))
+        page.stageText = qsTr("安装中 %1/%2").arg(done + 1).arg(done + page.queue.length + 1)
         // 统一走 Modrinth 的版本列表（CF 走 CF 适配层，当前仓库无 Key 时不在此列）
         if (it.source === "CurseForge") {
             if (it.type === "shader") page.b.fetchShaderVersionsCf(it.slug, page.instMc(), page.instLoader())
@@ -585,42 +592,42 @@ Item {
         spacing: 0
 
         // ── 顶栏（整条横跨）──
+        // 横向预算照 DownloadPage 那套：tab 是导航先留够，搜索框吃剩下的，
+        // 剩不到 130 就把搜索框整个收起来 —— 宁可少一个入口，也不能让 tab / 搜索框互相压。
+        // 副标题在窄窗自动收起（它是补充信息，不是操作）。
         Item {
             id: topBar
             width: parent.width
             height: page.topH
+            readonly property bool wide: page.width >= 960
+            readonly property real tabsNeed: tabsRow.implicitWidth
+            readonly property real fixed: page.padH + topLeft.width + 14 + page.winBtnReserve
+            readonly property real searchRoom: width - fixed - tabsNeed
+            readonly property bool showSearch: searchRoom >= 130
+            readonly property real searchW: Math.max(130, Math.min(220, searchRoom))
+
             Rectangle {
                 anchors.left: parent.left; anchors.right: parent.right
                 anchors.bottom: parent.bottom; height: 1; color: Theme.line
             }
-            // 无边框窗口拖动
+            // 无边框窗口拖动（空白处按住即可拖，控件都盖在它上面）
             MouseArea {
                 anchors.fill: parent
                 onPressed: (m) => { if (page.b) page.b.beginWindowMove() }
             }
 
             Row {
+                id: topLeft
                 anchors.left: parent.left
-                anchors.leftMargin: 12
+                anchors.leftMargin: page.padH
                 anchors.verticalCenter: parent.verticalCenter
-                height: 32
                 spacing: 10
 
+                // 返回：与 DownloadPage 配置页同款方形图标钮
                 Rectangle {
-                    width: backRow.width + 20; height: 32; radius: Theme.rSm
-                    color: backHover.containsMouse ? Theme.bgHover : "transparent"
-                    border.width: 1; border.color: Theme.line2
-                    Row {
-                        id: backRow
-                        anchors.centerIn: parent
-                        spacing: 6
-                        SIcon { name: "arrow-left"; size: 14; color: Theme.fg }
-                        Text {
-                            text: qsTr("返回")
-                            color: Theme.fg
-                            font.family: Theme.fontFamily; font.pixelSize: 12
-                        }
-                    }
+                    width: 30; height: 30; radius: Theme.rSm
+                    color: backHover.containsMouse ? Theme.bgCard : "transparent"
+                    SIcon { anchors.centerIn: parent; name: "arrow-left"; size: 16; color: Theme.fg2 }
                     MouseArea {
                         id: backHover
                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
@@ -633,78 +640,80 @@ Item {
 
                 Text {
                     text: page.scope === "all" ? qsTr("所有") : qsTr("收藏")
-                    height: parent.height
+                    height: 30
                     verticalAlignment: Text.AlignVCenter
                     color: Theme.fg; font.family: Theme.fontFamily
                     font.pixelSize: 19; font.weight: Font.Bold
                 }
                 Text {
+                    visible: topBar.wide
                     text: page.scope === "all"
                           ? qsTr("全部收藏夹 · %1 项").arg(page.items.length)
                           : qsTr("%1 · %2 项").arg(page.folderName(page.curFolder)).arg(page.countOf(page.curFolder))
-                    height: parent.height
+                    height: 30
                     verticalAlignment: Text.AlignVCenter
                     color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 11
                 }
-                Row {
-                    spacing: 1
-                    Repeater {
-                        model: page.catTabs
-                        Rectangle {
-                            width: t1.width + 20; height: 28; radius: Theme.rSm
-                            color: page.cat === modelData.key ? Theme.bgHover : "transparent"
-                            Text {
-                                id: t1
-                                anchors.centerIn: parent
-                                text: modelData.label
-                                color: page.cat === modelData.key ? Theme.fg : Theme.fg3
-                                font.family: Theme.fontFamily; font.pixelSize: 13
-                                font.weight: page.cat === modelData.key ? Font.DemiBold : Font.Normal
-                            }
-                            MouseArea {
-                                anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                onClicked: { page.cat = modelData.key; page.pageIdx = 0; page.clearSel() }
-                            }
-                        }
-                    }
-                }
             }
 
-            // 搜索
-            Rectangle {
-                id: searchBox
-                width: 200; height: 34; radius: Theme.rSm
-                anchors.right: parent.right; anchors.rightMargin: page.winBtnReserve
-                color: Theme.bgInput
-                border.width: 1
-                border.color: searchInput.activeFocus ? Theme.line3 : Theme.line
-                Row {
-                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                    spacing: 7
-                    Item {
-                        width: 14; height: parent.height
-                        SIcon { anchors.centerIn: parent; name: "search"; size: 14; color: Theme.fg4 }
-                    }
-                    TextInput {
-                        id: searchInput
-                        width: parent.width - 26
-                        height: parent.height
-                        verticalAlignment: TextInput.AlignVCenter
-                        color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: 12
-                        selectionColor: Theme.accentSoft; selectedTextColor: Theme.fg
-                        onTextChanged: { page.query = text; page.pageIdx = 0 }
-                        onActiveFocusChanged: page.inputFocused = activeFocus
+            Row {
+                id: tabsRow
+                anchors.left: topLeft.right
+                anchors.leftMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 1
+                Repeater {
+                    model: page.catTabs
+                    delegate: Rectangle {
+                        width: t1.implicitWidth + 20; height: 28; radius: Theme.rSm
+                        color: page.cat === modelData.key ? Theme.bgHover
+                             : (t1Hov.containsMouse ? Theme.bgCard : "transparent")
                         Text {
-                            visible: searchInput.text.length === 0
-                            text: qsTr("搜索收藏")
-                            color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 12
+                            id: t1
+                            anchors.centerIn: parent
+                            text: modelData.label
+                            color: page.cat === modelData.key ? Theme.fg : Theme.fg2
+                            font.family: Theme.fontFamily; font.pixelSize: 12
+                            font.weight: page.cat === modelData.key ? Font.DemiBold : Font.Normal
+                        }
+                        MouseArea {
+                            id: t1Hov
+                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                page.cat = modelData.key
+                                page.pageIdx = 0; page.clearSel()
+                            }
                         }
                     }
                 }
             }
 
-            // 窗口按钮由 StageShell 统一提供（z:900，所有页面共用），
-            // 这里不再自绘一套，否则和原来的那组重叠。
+            // 搜索：直接用全站统一的 SField（自带占位标签上浮/收起，不再自写 TextInput + 叠字）
+            SField {
+                id: searchField
+                visible: topBar.showSearch
+                width: topBar.showSearch ? topBar.searchW : 0
+                height: 34
+                anchors.right: parent.right
+                anchors.rightMargin: page.winBtnReserve
+                anchors.verticalCenter: parent.verticalCenter
+                label: qsTr("搜索收藏")
+                onEdited: (v) => { page.query = v; page.pageIdx = 0 }
+            }
+            Connections {
+                target: searchField.input
+                function onActiveFocusChanged() { page.inputFocused = searchField.input.activeFocus }
+            }
+            // 外部改 page.query（重置按钮）时回填输入框，聚焦中不覆盖，避免打断输入
+            Binding {
+                target: searchField
+                property: "text"
+                value: page.query
+                when: !searchField.input.activeFocus
+                restoreMode: Binding.RestoreNone
+            }
+
+            // 窗口按钮由 StageShell 统一提供（z:900，所有页面共用），这里不再自绘。
         }
 
         // ── 左栏 + 内容 ──
@@ -870,6 +879,8 @@ Item {
                             }
                         }
                         Row {
+                            // 窄窗先把这组收掉：内容区只剩 ~490 时它会和左边来源 chips 撞在一起
+                            visible: page.width >= 900
                             anchors.right: parent.right; anchors.rightMargin: page.padH
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 6
@@ -910,17 +921,19 @@ Item {
                                     anchors.fill: parent; cursorShape: Qt.PointingHandCursor
                                     onClicked: {
                                         page.srcFilter = ""; page.query = ""; page.cat = 0
-                                        searchInput.text = ""; page.pageIdx = 0
+                                        page.pageIdx = 0
                                     }
                                 }
                             }
                         }
                     }
 
-                    // 卡片网格
+                    // 卡片网格 / 列表（窄窗自动切成一列）
+                    // 之前 cellWidth 写死 (width+14)/3：窗口一缩到 800 出头，每格只剩 ~150，
+                    // 标题被 elide 成「…」、底部「下载量 日期 来源」三串字直接叠在一起。
                     Item {
                         width: parent.width
-                        height: parent.height - 44 - 52
+                        height: parent.height - 44 - 60
                         clip: true
 
                         GridView {
@@ -929,24 +942,29 @@ Item {
                             anchors.leftMargin: page.padH
                             anchors.rightMargin: page.padH
                             anchors.topMargin: 4
-                            cellWidth: (width + 14) / 3
-                            cellHeight: 138
+                            readonly property int cols: page.colsFor(width)
+                            readonly property bool listMode: cols === 1
+                            cellWidth: (width + page.cellGap) / cols
+                            cellHeight: listMode ? 88 : 138
                             model: page.pageList
                             boundsBehavior: Flickable.StopAtBounds
 
                             delegate: Rectangle {
                                 required property var modelData
                                 readonly property bool sel: !!page.selected[modelData.key]
-                                width: grid.cellWidth - 14
-                                height: 124
+                                readonly property bool listMode: grid.listMode
+                                width: grid.cellWidth - page.cellGap
+                                height: listMode ? 80 : 124
                                 radius: Theme.rMd
                                 color: sel ? Theme.bgHover : Theme.bgCard
                                 border.width: 1
                                 border.color: sel ? Theme.accent : Theme.line
 
-                                // 选中框
+                                // 选中框（列表态垂直居中，卡片态贴左上）
                                 Rectangle {
-                                    x: 8; y: 8; width: 16; height: 16; radius: 4
+                                    x: 9
+                                    y: listMode ? (parent.height - 16) / 2 : 9
+                                    width: 16; height: 16; radius: 4
                                     visible: sel || hov.containsMouse
                                     color: sel ? Theme.accent : "transparent"
                                     border.width: 1.5
@@ -957,10 +975,69 @@ Item {
                                     }
                                 }
 
+                                // ── 列表态：一行排开（图标 / 标题+描述 / 下载量·日期 / 来源 / 星标）──
+                                Row {
+                                    visible: listMode
+                                    anchors.left: parent.left; anchors.leftMargin: 34
+                                    anchors.right: parent.right; anchors.rightMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    height: 44
+                                    spacing: 10
+
+                                    Rectangle {
+                                        width: 40; height: 40; radius: 8
+                                        color: Theme.bgCard2; clip: true
+                                        Image {
+                                            anchors.fill: parent
+                                            source: modelData.icon
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            visible: String(modelData.icon || "").length > 0
+                                        }
+                                        Text {
+                                            anchors.centerIn: parent
+                                            visible: String(modelData.icon || "").length === 0
+                                            text: String(modelData.title || "?").substring(0, 2)
+                                            color: Theme.fg3; font.family: Theme.fontFamily
+                                            font.pixelSize: 12; font.weight: Font.DemiBold
+                                        }
+                                    }
+                                    Column {
+                                        width: Math.max(80, parent.width - 40 - 10 - 118 - 24 - 10 - 10)
+                                        spacing: 3
+                                        Text {
+                                            width: parent.width
+                                            text: modelData.zh && modelData.zh.length > 0 ? modelData.zh : modelData.title
+                                            color: Theme.fg; font.family: Theme.fontFamily
+                                            font.pixelSize: 13; font.weight: Font.DemiBold
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            width: parent.width
+                                            text: modelData.desc || modelData.title
+                                            color: Theme.fg3; font.family: Theme.fontFamily
+                                            font.pixelSize: 11; elide: Text.ElideRight
+                                        }
+                                    }
+                                    Text {
+                                        width: 118
+                                        height: 44
+                                        verticalAlignment: Text.AlignVCenter
+                                        horizontalAlignment: Text.AlignRight
+                                        text: page.fmtDl(modelData.dl)
+                                              + (String(modelData.date || "").length >= 10
+                                                 ? "  " + String(modelData.date).substring(0, 10) : "")
+                                        color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 11
+                                        elide: Text.ElideRight
+                                    }
+                                }
+
+                                // ── 卡片态：图标 + 标题 / 描述 / 底部两段（原来三栏并排会叠字）──
                                 Column {
+                                    visible: !listMode
                                     anchors.fill: parent
                                     anchors.margins: 12
-                                    anchors.leftMargin: 30
+                                    anchors.leftMargin: 32
                                     spacing: 6
 
                                     Row {
@@ -968,8 +1045,7 @@ Item {
                                         spacing: 10
                                         Rectangle {
                                             width: 38; height: 38; radius: 8
-                                            color: Theme.bgCard2
-                                            clip: true
+                                            color: Theme.bgCard2; clip: true
                                             Image {
                                                 anchors.fill: parent
                                                 source: modelData.icon
@@ -986,7 +1062,7 @@ Item {
                                             }
                                         }
                                         Column {
-                                            width: parent.width - 96
+                                            width: Math.max(60, parent.width - 38 - 10 - 26)
                                             spacing: 1
                                             Text {
                                                 width: parent.width
@@ -1003,23 +1079,6 @@ Item {
                                                 visible: text.length > 0 && text !== modelData.zh
                                             }
                                         }
-                                        // 星标
-                                        Item {
-                                            width: 24; height: 24
-                                            SIcon {
-                                                anchors.centerIn: parent
-                                                name: "star-filled"; size: 15
-                                                color: "#f5c542"
-                                            }
-                                            MouseArea {
-                                                anchors.fill: parent
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    page.unstar(modelData.type, modelData.slug)
-                                                    if (page.toast) page.toast.show(qsTr("已取消收藏 %1").arg(modelData.title), 2600, "info")
-                                                }
-                                            }
-                                        }
                                     }
 
                                     Text {
@@ -1032,20 +1091,20 @@ Item {
                                         maximumLineCount: 2; elide: Text.ElideRight
                                     }
 
+                                    // 底部：左边「下载量 · 日期」右边「来源」，两段各自 elide，永远不会叠
                                     Item {
-                                        width: parent.width; height: 14
+                                        width: parent.width; height: 16
                                         Text {
                                             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                                            width: Math.max(0, parent.width - srcTxt.width - 8)
                                             text: page.fmtDl(modelData.dl)
+                                                  + (String(modelData.date || "").length >= 10
+                                                     ? "  ·  " + String(modelData.date).substring(0, 10) : "")
                                             color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 11
+                                            elide: Text.ElideRight
                                         }
                                         Text {
-                                            anchors.centerIn: parent
-                                            text: String(modelData.date || "").length >= 10
-                                                  ? String(modelData.date).substring(0, 10) : (modelData.date || "")
-                                            color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 11
-                                        }
-                                        Text {
+                                            id: srcTxt
                                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                             text: modelData.source === "CurseForge" ? "CurseForge" : "Modrinth"
                                             color: modelData.source === "CurseForge" ? Theme.warn : Theme.ok
@@ -1060,6 +1119,40 @@ Item {
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
                                     onClicked: page.toggleSelect(modelData.key)
+                                }
+
+                                // 列表态星标（右侧居中）
+                                Item {
+                                    width: 24; height: 24
+                                    visible: listMode
+                                    anchors.right: parent.right; anchors.rightMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    SIcon { anchors.centerIn: parent; name: "star-filled"; size: 15; color: "#f5c542" }
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            page.unstar(modelData.type, modelData.slug)
+                                            if (page.toast) page.toast.show(qsTr("已取消收藏 %1").arg(modelData.title), 2600, "info")
+                                        }
+                                    }
+                                }
+
+                                // 卡片态星标（右上角，光标进来才亮）
+                                Rectangle {
+                                    width: 24; height: 24; radius: 12
+                                    visible: !listMode && hov.containsMouse
+                                    anchors.right: parent.right; anchors.rightMargin: 8
+                                    anchors.top: parent.top; anchors.topMargin: 8
+                                    color: Theme.bgCard2
+                                    border.width: 1; border.color: Theme.line2
+                                    SIcon { anchors.centerIn: parent; name: "star-filled"; size: 13; color: "#f5c542" }
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            page.unstar(modelData.type, modelData.slug)
+                                            if (page.toast) page.toast.show(qsTr("已取消收藏 %1").arg(modelData.title), 2600, "info")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1090,7 +1183,9 @@ Item {
 
                     // 底部：实例 / 一键安装 / 分页
                     Item {
-                        width: parent.width; height: 52
+                        width: parent.width; height: 60
+                        // 不透明底：不加的话网格最后一行会从底栏下面透出来，看着像"底栏压着卡片"
+                        Rectangle { anchors.fill: parent; color: Theme.bg }
                         Rectangle {
                             anchors.top: parent.top; width: parent.width; height: 1; color: Theme.line
                         }
@@ -1123,26 +1218,16 @@ Item {
                                 }
                             }
 
-                            Rectangle {
-                                height: 30; radius: Theme.rSm; width: page.installing ? 150 : instBtnTxt.width + 26
-                                color: page.installing ? Theme.accentSoft : Theme.accent
-                                Text {
-                                    id: instBtnTxt
-                                    anchors.centerIn: parent
-                                    text: page.installing ? page.stageText
-                                                          : qsTr("一键安装到选中实例%1")
-                                                            .arg(page.selCount() > 0 ? "（" + page.selCount() + "）" : "")
-                                    color: page.installing ? Theme.accentText : Theme.accentFg
-                                    font.family: Theme.fontFamily; font.pixelSize: 12; font.weight: Font.DemiBold
-                                    elide: Text.ElideRight
-                                    width: Math.min(implicitWidth, 240)
-                                }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    enabled: !page.installing
-                                    onClicked: page.startInstall()
-                                }
+                            SButton {
+                                id: instBtn
+                                kind: 0
+                                height: 40
+                                width: Math.min(240, implicitWidth)
+                                text: page.installing ? page.stageText
+                                                      : qsTr("一键安装到选中实例%1")
+                                                        .arg(page.selCount() > 0 ? "（" + page.selCount() + "）" : "")
+                                busy: page.installing
+                                onClicked: page.startInstall()
                             }
                         }
 
