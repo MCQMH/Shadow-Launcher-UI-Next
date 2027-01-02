@@ -49,6 +49,10 @@ Item {
     property var curJob: null
     property var results: []
     property int pendingDownloadId: -1
+    // 后端在「目标文件已存在」时会**同步**发 modFileDownloadSkipped 再 return，
+    // 两个标记用来接住那条信号（否则 id 还没写进 pendingDownloadId，队列就空等）
+    property bool startingDownload: false
+    property int syncSkipId: -1
 
     // ── 收藏时自动补前置 ──
     property var depQueue: []
@@ -437,6 +441,7 @@ Item {
         page.curJob = it
         page.pendingVersions = []
         page.pendingDetails = ({})
+        jobWatch.restart()
         var done = page.results.length
         page.stageText = qsTr("正在安装 %1/%2 · %3（%4）")
             .arg(done + 1).arg(done + page.queue.length + 1)
@@ -460,33 +465,71 @@ Item {
         if (!page.installing || !page.curJob || page.curJob.slug !== slug) return
         page.pendingVersions = vers || []
         page.pendingDetails = details || ({})
+        var job = page.curJob
         var f = page.pickVersion(page.pendingVersions, page.pendingDetails,
-                                 page.instMc(), page.instLoader(), page.curJob.type)
+                                 page.instMc(), page.instLoader(), job.type)
+        // ① 没有适配实例（版本 + 加载器）的文件：记跳过，立刻下一个
         if (!f) {
-            page.results.push({ title: page.curJob.title, type: page.curJob.type, status: "skip_nover" })
-            Qt.callLater(page.runNext)
+            page.results.push({ title: job.title, type: job.type, status: "skip_nover" })
+            page.curJob = null
+            page.runNext()
             return
         }
         var inst = page.curInst()
-        var destDir = inst.gameDir + "/" + page.typeDir(page.curJob.type)
+        if (!inst) {
+            page.results.push({ title: job.title, type: job.type, status: "skip_noinst" })
+            page.curJob = null
+            page.runNext()
+            return
+        }
+        var destDir = inst.gameDir + "/" + page.typeDir(job.type)
+        // ② 实例里还没有这个类型的目录（从没装过 mod/光影）：不替用户建，记跳过
+        if (!page.b.dirExists(destDir)) {
+            page.results.push({ title: job.title, type: job.type, status: "skip_nodir" })
+            page.curJob = null
+            page.runNext()
+            return
+        }
         var destPath = destDir + "/" + f.filename
-        // 覆盖策略：先删同名旧文件，再走常规下载（后端查重就不会再拦）
-        if (page.b.dirExists(destPath)) page.b.removeFile(destPath)
-        page.pendingDownloadId = page.b.downloadModFile(String(f.url), destPath, String(f.filename),
-                                                        Number(f.size) || 0, String(f.sha1) || "")
-        page.pendingJobFile = f.filename
+        // ③ 覆盖：先删同名旧文件，后端查重就不再拦
+        page.b.removeFile(destPath)
+        page.startDownload(f, destPath)
+    }
+
+    // 调起下载。后端「已存在就跳过」是同步发信号 + 返回 id，所以不能先赋 id 再等信号，
+    // 否则那条 skipped 落在 pendingDownloadId 更新之前，队列就永远停在「正在安装」。
+    function startDownload(f, destPath) {
+        page.syncSkipId = -1
+        page.startingDownload = true
+        var id = page.b.downloadModFile(String(f.url), destPath, String(f.filename),
+                                        Number(f.size) || 0, String(f.sha1) || "")
+        page.startingDownload = false
+        if (page.syncSkipId >= 0) {
+            page.pendingDownloadId = -1
+            page.finishOne("ok")        // 已存在、内容一致 = 这一项本来就装好了
+            return
+        }
+        if (id <= 0) {
+            page.pendingDownloadId = -1
+            page.finishOne("fail")      // 没入队（参数不全/路径不可写），别等一个永远不来的信号
+            return
+        }
+        page.pendingDownloadId = id
+        page.pendingJobFile = String(f.filename)
     }
     property string pendingJobFile: ""
 
     function finishOne(status) {
+        jobWatch.stop()
         if (page.curJob)
             page.results.push({ title: page.curJob.title, type: page.curJob.type, status: status })
         page.pendingDownloadId = -1
         page.curJob = null
-        Qt.callLater(page.runNext)
+        page.runNext()
     }
 
     function finishInstall() {
+        jobWatch.stop()
         page.installing = false
         page.stageText = ""
         var ok = 0, skip = [], fail = []
@@ -504,6 +547,14 @@ Item {
         page.clearSel()
         page.runReport = true
     }
+    // 兜底：单项 90 秒没结果（后端没回信号 / 卡在网络）就记失败，队列继续，绝不原地卡住
+    Timer {
+        id: jobWatch
+        interval: 90000
+        repeat: false
+        onTriggered: if (page.installing && page.curJob) page.finishOne("fail")
+    }
+
     property var skipList: []
     property bool runReport: false
 
@@ -557,8 +608,11 @@ Item {
             if (page.installing && downloadId === page.pendingDownloadId) page.finishOne("fail")
         }
         function onModFileDownloadSkipped(downloadId, filePath, reason, displayName) {
-            // 覆盖模式下已经先删过旧文件，走到这里是竞态（又被别人写回来了）：按成功计
-            if (page.installing && downloadId === page.pendingDownloadId) page.finishOne("ok")
+            if (!page.installing) return
+            // downloadModFile() 调用栈内同步发的：先记下来，交给 startDownload 收尾
+            if (page.startingDownload) { page.syncSkipId = downloadId; return }
+            // 覆盖前已删过旧文件，走到这里是竞态（又被别人写回来了）：按成功计
+            if (downloadId === page.pendingDownloadId) page.finishOne("ok")
         }
     }
     property string depPendingVersionId: ""
