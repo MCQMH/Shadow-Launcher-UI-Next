@@ -82,6 +82,15 @@ Item {
     }
     function keyOf(type, slug) { return type + "|" + slug }
 
+    // 下载量缩写：沿用详情页的口径（亿 / 万，其余用 SI 后缀）
+    function fmtDl(n) {
+        var v = Number(n) || 0
+        if (v >= 1e8) return (v / 1e8).toFixed(1) + qsTr(" 亿")
+        if (v >= 1e4) return (v / 1e4).toFixed(1) + qsTr(" 万")
+        if (v >= 1e3) return (v / 1e3).toFixed(1) + "K"
+        return v > 0 ? String(v) : ""
+    }
+
     // ── 持久化 ──
     Component.onCompleted: page.loadFav()
     function loadFav() {
@@ -337,26 +346,61 @@ Item {
     function clearSel() { page.selected = ({}) }
 
     // ── 实例 ──
+    // 只列「当前实例文件夹里的」：versionDetails 是后端扫描 gameDir/versions 的结果，
+    // 带 mcVersion / loaderType / isModpack；versionList 是完整在线清单（含 19w38a 这种
+    // 从没装过的快照），拿它当实例列表就会列出一长串不能装的目标。
     function loadInstances() {
         if (!page.b) return
         var out = []
-        var list = page.b.versionList || []
+        var list = page.b.versionDetails || []
         for (var i = 0; i < list.length; ++i) {
-            var v = list[i]
-            if (!v || v.isModpack === true) continue
-            var gd = String(page.b.getVersionGameDir(v.id) || "").replace(/[\\/]+$/, "")
+            var v = list[i] || {}
+            if (v.isModpack === true) continue                 // 整合包不当作安装目标
+            var id = String(v.id || "")
+            if (id.length === 0) continue
+            var gd = String(page.b.getVersionGameDir(id) || "").replace(/[\\/]+$/, "")
             if (gd.length === 0) continue
             out.push({
-                id: String(v.id || ""),
-                name: String(v.id || ""),
+                id: id, name: id,
                 mc: String(v.mcVersion || ""),
-                loader: String(v.loaderType || ""),
+                loader: page.normLoader(v.loaderType),
                 gameDir: gd
             })
         }
+        // 兜底：详情还没扫完时，本地已装 id 至少能列出来（版本/加载器先空着）
+        if (out.length === 0) {
+            var ids = page.b.installedVersions || []
+            for (var j = 0; j < ids.length; ++j) {
+                var vid = String(ids[j] || "")
+                if (vid.length === 0) continue
+                var g2 = String(page.b.getVersionGameDir(vid) || "").replace(/[\\/]+$/, "")
+                if (g2.length === 0) continue
+                out.push({ id: vid, name: vid, mc: "", loader: "", gameDir: g2 })
+            }
+        }
         page.instList = out
-        if (out.length > 0 && page.instId.length === 0) page.instId = out[0].id
+        var keep = false
+        for (var k = 0; k < out.length; ++k) if (out[k].id === page.instId) { keep = true; break }
+        if (!keep) page.instId = out.length > 0 ? out[0].id : ""
     }
+    // 后端给的是「原版 / Fabric / Forge / NeoForge / Quilt」这种展示名，
+    // Modrinth 的 loaders 是小写 id，这里归一化（空串 = 原版）。
+    function normLoader(t) {
+        var s = String(t || "").toLowerCase()
+        if (s === "fabric") return "fabric"
+        if (s === "forge") return "forge"
+        if (s === "neoforge") return "neoforge"
+        if (s === "quilt") return "quilt"
+        return ""
+    }
+    function loaderLabel(l) {
+        if (l === "fabric") return "Fabric"
+        if (l === "forge") return "Forge"
+        if (l === "neoforge") return "NeoForge"
+        if (l === "quilt") return "Quilt"
+        return ""
+    }
+
     function curInst() {
         for (var i = 0; i < page.instList.length; ++i)
             if (page.instList[i].id === page.instId) return page.instList[i]
@@ -734,7 +778,7 @@ Item {
                                     width: 16; height: parent.height
                                     SIcon {
                                         anchors.centerIn: parent
-                                        name: modelData.locked ? "star" : "folder"
+                                        name: modelData.locked ? "star-filled" : "folder"
                                         size: 16
                                         color: modelData.locked ? "#f5c542" : Theme.fg3
                                     }
@@ -869,23 +913,6 @@ Item {
                                     }
                                 }
                             }
-                            Rectangle {
-                                height: 28; radius: 14; visible: page.scope !== "all"
-                                width: allRow.width + 22; color: Theme.accentSoft
-                                Row {
-                                    id: allRow
-                                    anchors.centerIn: parent; spacing: 5
-                                    Text {
-                                        text: qsTr("所有收藏夹")
-                                        color: Theme.accentText; font.family: Theme.fontFamily; font.pixelSize: 12
-                                    }
-                                    SIcon { name: "arrow-left"; size: 12; color: Theme.accentText; rotation: 180 }
-                                }
-                                MouseArea {
-                                    anchors.fill: parent; cursorShape: Qt.PointingHandCursor
-                                    onClicked: { page.scope = "all"; page.pageIdx = 0; page.clearSel() }
-                                }
-                            }
                         }
                     }
 
@@ -980,7 +1007,7 @@ Item {
                                             width: 24; height: 24
                                             SIcon {
                                                 anchors.centerIn: parent
-                                                name: "star"; size: 15
+                                                name: "star-filled"; size: 15
                                                 color: "#f5c542"
                                             }
                                             MouseArea {
@@ -1008,7 +1035,13 @@ Item {
                                         width: parent.width; height: 14
                                         Text {
                                             anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                                            text: modelData.date || ""
+                                            text: page.fmtDl(modelData.dl)
+                                            color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 11
+                                        }
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: String(modelData.date || "").length >= 10
+                                                  ? String(modelData.date).substring(0, 10) : (modelData.date || "")
                                             color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 11
                                         }
                                         Text {
@@ -1016,12 +1049,6 @@ Item {
                                             text: modelData.source === "CurseForge" ? "CurseForge" : "Modrinth"
                                             color: modelData.source === "CurseForge" ? Theme.warn : Theme.ok
                                             font.family: Theme.fontFamily; font.pixelSize: 10
-                                        }
-                                        Text {
-                                            anchors.centerIn: parent
-                                            anchors.horizontalCenterOffset: -20
-                                            text: page.typeLabel(modelData.type)
-                                            color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 10
                                         }
                                     }
                                 }
@@ -1082,7 +1109,7 @@ Item {
                                     Text {
                                         text: {
                                             var t = page.curInst()
-                                            return t ? (t.name + "  " + (t.loader.length > 0 ? t.loader : qsTr("原版")))
+                                            return t ? (t.name + "  " + (t.loader.length > 0 ? page.loaderLabel(t.loader) : qsTr("原版")))
                                                      : qsTr("未选实例")
                                         }
                                         color: Theme.fg2; font.family: Theme.fontFamily; font.pixelSize: 12
@@ -1239,27 +1266,42 @@ Item {
         }
     }
 
-    // ── 实例选择 ──
+    // ── 实例选择（贴着底栏往上弹，限高 320、可滚动）──
+    // 不能用 anchors.centerIn：Popup 不吃 anchors，内容又没上限，实例一多就整屏炸开。
     Popup {
         id: instPopup
-        width: 240; padding: 6
-        anchors.centerIn: parent
+        width: 260
+        padding: 6
+        modal: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        x: page.padH
+        y: Math.max(8, page.height - height - 58)
+        height: Math.min(320, Math.max(64, instView.contentHeight + 12))
         background: Rectangle {
             color: Theme.bgRaised; radius: Theme.rMd
             border.width: 1; border.color: Theme.line2
         }
-        contentItem: Column {
-            spacing: 2
-            Repeater {
+        contentItem: Item {
+            ListView {
+                id: instView
+                anchors.fill: parent
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
                 model: page.instList
-                Rectangle {
-                    width: instPopup.width - 12; height: 34; radius: Theme.rSm
+                delegate: Rectangle {
+                    width: instView.width
+                    height: 34
+                    radius: Theme.rSm
                     color: page.instId === modelData.id ? Theme.bgHover : "transparent"
                     Text {
                         anchors.left: parent.left; anchors.leftMargin: 8
+                        anchors.right: parent.right; anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
-                        text: modelData.name + (modelData.mc.length > 0 ? "  " + modelData.mc : "")
+                        text: modelData.name
+                              + (modelData.mc.length > 0 ? "  " + modelData.mc : "")
+                              + (modelData.loader.length > 0 ? "  " + page.loaderLabel(modelData.loader) : qsTr("  原版"))
                         color: page.instId === modelData.id ? Theme.fg : Theme.fg2
+                        elide: Text.ElideRight
                         font.family: Theme.fontFamily; font.pixelSize: 12
                     }
                     MouseArea {
@@ -1269,6 +1311,7 @@ Item {
                 }
             }
             Text {
+                anchors.centerIn: parent
                 visible: page.instList.length === 0
                 text: qsTr("还没有可用的实例")
                 color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 12

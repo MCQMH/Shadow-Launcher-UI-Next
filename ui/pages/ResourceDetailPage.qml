@@ -52,6 +52,7 @@ Item {
         page.favData = d
     }
     function favSave() {
+        page.favTick++
         if (!page.b) return
         page.favData.v = 1
         page.b.setFavoritesJson(JSON.stringify(page.favData))
@@ -61,8 +62,9 @@ Item {
             key: kind + "|" + slug, type: kind, slug: slug,
             source: (meta && meta.source) || "", title: (meta && meta.title) || "",
             zh: (meta && meta.zh) || "", desc: (meta && meta.desc) || "",
-            icon: (meta && meta.icon) || "", dl: (meta && meta.dl) || "",
-            date: (meta && meta.date) || "", ver: "",
+            icon: (meta && (meta.icon || meta.iconUrl)) || "",
+            dl: (meta && meta.downloads) || 0,
+            date: (meta && meta.dateModified) || "", ver: "",
             folders: ["default"]
         }
     }
@@ -222,8 +224,11 @@ Item {
     property var favCurJob: null
     property string favDepPending: ""
     property int favDepAdded: 0
+    // 原地改 favData.items 不会发属性变更通知，收藏态靠这个计数器重算
+    property int favTick: 0
     readonly property string favKey: page.kind + "|" + page.slug
     readonly property bool faved: {
+        page.favTick
         if (!page.favData || !page.favData.items) return false
         var it = page.favData.items
         for (var i = 0; i < it.length; ++i)
