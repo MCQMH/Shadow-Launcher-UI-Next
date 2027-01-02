@@ -33,8 +33,7 @@ Popup {
         return n
     }
 
-    // 加载器 + 游戏版本的宽松比对：只抓「一眼就对不上」的情况。
-    // 版本区间不解析（>= / ~ / * / 区间写法一律放过），否则解析错会天天误报。
+    // 加载器 + 游戏版本比对。标黄只是提示，永远允许继续装。
     function normLoader(t) {
         var s = String(t || "").toLowerCase()
         if (s === "fabric") return "fabric"
@@ -43,19 +42,114 @@ Popup {
         if (s === "quilt") return "quilt"
         return ""
     }
+
+    // ── 版本号比较 ──────────────────────────────────────────────
+    // 只比数字段（1.21.4 → [1,21,4]），缺位按 0 补齐；-beta / +build 这类后缀丢掉不比。
+    // 不追求完整 semver —— 这里的目标是「一眼就对不上」要能标出来，而不是精确授受。
+    function verSeg(v) {
+        var s = String(v || "").trim().replace(/^[vV]/, "")
+        s = s.split(/[-+]/)[0]
+        var parts = s.split(".")
+        var out = []
+        for (var i = 0; i < parts.length; ++i) {
+            var n = parseInt(parts[i], 10)
+            out.push(isNaN(n) ? 0 : n)
+        }
+        return out
+    }
+    function verCmp(a, b) {
+        var x = verSeg(a), y = verSeg(b)
+        var n = Math.max(x.length, y.length)
+        for (var i = 0; i < n; ++i) {
+            var p = i < x.length ? x[i] : 0
+            var q = i < y.length ? y[i] : 0
+            if (p !== q) return p < q ? -1 : 1
+        }
+        return 0
+    }
+    // 单条约束。支持：* / x / 精确版本 / >= > <= < = / ~ / ^ / [1.20,1.21) 这种区间
+    // fabric.mod.json 里实际会写 ">=1.20.1"、"~26.1-"、"1.20.1"，
+    // Forge/NeoForge 的 mods.toml 写 "[1.20.1,1.21)"，这几种都得认。
+    function oneRange(ver, raw) {
+        var tok = String(raw || "").trim()
+        if (tok.length === 0 || tok === "*" || tok === "x" || tok === "X") return true
+        var m = tok.match(/^([\[\(])\s*([^,]*?)\s*,\s*([^\]\)]*?)\s*([\]\)])$/)
+        if (m) {
+            if (m[2].length > 0) {
+                var lo = verCmp(ver, m[2])
+                if (m[1] === "[" ? lo < 0 : lo <= 0) return false
+            }
+            if (m[3].length > 0) {
+                var hi = verCmp(ver, m[3])
+                if (m[4] === "]" ? hi > 0 : hi >= 0) return false
+            }
+            return true
+        }
+        // 通配："1.21.x" / "1.21.*" / "1.x" —— 前缀逐段相等即可
+        if (/[xX*]/.test(tok) && !/^[<>=~^]/.test(tok)) {
+            var base = tok.replace(/[xX*]/g, "").replace(/[.\-]+$/, "")
+            if (base.length === 0) return true
+            var bs = verSeg(base), vs = verSeg(ver)
+            for (var k = 0; k < bs.length; ++k) {
+                if ((k < vs.length ? vs[k] : 0) !== bs[k]) return false
+            }
+            return true
+        }
+        var ops = [">=", "<=", ">", "<", "=", "~", "^"]
+        for (var i = 0; i < ops.length; ++i) {
+            var op = ops[i]
+            if (tok.indexOf(op) !== 0) continue
+            // 尾巴上多出来的 "-"（"~26.1-"）是声明书写习惯，不是版本的一部分
+            var v = tok.substring(op.length).trim().replace(/-+$/, "")
+            if (v.length === 0) return true
+            var c = verCmp(ver, v)
+            if (op === ">=") return c >= 0
+            if (op === "<=") return c <= 0
+            if (op === ">") return c > 0
+            if (op === "<") return c < 0
+            if (op === "=") return c === 0
+            // ~ / ^：先判下界，再判上界
+            if (c < 0) return false
+            var seg = verSeg(v)
+            var major = seg.length > 0 ? seg[0] : 0
+            var minor = seg.length > 1 ? seg[1] : 0
+            var upper = (op === "~" && seg.length > 1)
+                        ? (major + "." + (minor + 1) + ".0")
+                        : ((major + 1) + ".0.0")
+            return verCmp(ver, upper) < 0
+        }
+        // 光秃秃一个版本号 = 只接受这一个
+        return verCmp(ver, tok) === 0
+    }
+    // 整条声明：空格分隔 = 并且；"||" 分隔 = 或者（fabric 的数组写法在 C++ 侧已拼成 ||）
+    function mcAccepted(ver, hint) {
+        var h = String(hint || "").trim()
+        if (h.length === 0) return true
+        if (String(ver || "").length === 0) return true
+        // 整条就是一个约束 / 一个区间（"[1.20.1,1.21)"，逗号后可能带空格）
+        if (h.indexOf(" ") < 0 && oneRange(ver, h)) return true
+        var groups = h.split(/\s*\|\|\s*/)
+        for (var g = 0; g < groups.length; ++g) {
+            // 先收掉逗号两边的空格，否则 "[1.20.1, 1.21)" 会被按空格切成两半
+            var toks = groups[g].replace(/\s*,\s*/g, ",").split(/\s+/)
+            var ok = true
+            for (var t = 0; t < toks.length; ++t) {
+                if (!oneRange(ver, toks[t])) { ok = false; break }
+            }
+            if (ok) return true
+        }
+        return false
+    }
     function compatOf(m) {
         var inst = root.curInst
         if (!inst || !m) return ""
         var ml = String(m.loader || "").toLowerCase()
         var il = normLoader(inst.loaderType)
-        if (ml !== "" && ml !== "unknown" && il !== "" && ml !== il) return "loader"
-        var hint = String(m.mcHint || "")
-        if (hint.length > 0 && inst.mcVersion) {
-            if (!/[<>=~^*x]/i.test(hint)) {
-                var list = hint.split("|")
-                if (list.indexOf(String(inst.mcVersion)) < 0) return "mc"
-            }
+        // Quilt 能吃 Fabric 的 Mod
+        if (!(ml === "fabric" && il === "quilt")) {
+            if (ml !== "" && ml !== "unknown" && ml !== il) return "loader"
         }
+        if (!mcAccepted(String(inst.mcVersion || ""), m.mcHint)) return "mc"
         return ""
     }
     function compatText(m) {
@@ -201,7 +295,8 @@ Popup {
                             Text {
                                 Layout.fillWidth: true
                                 text: rowItem.modelData.name || rowItem.modelData.fileName || ""
-                                color: Theme.fg
+                                // 对不上就整个名字标黄（不只是旁边挂个小标签）
+                                color: root.compatOf(rowItem.modelData) !== "" ? Theme.warn : Theme.fg
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 font.weight: Font.DemiBold

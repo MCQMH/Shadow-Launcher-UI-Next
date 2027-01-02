@@ -13,21 +13,43 @@ import ShadowLauncher.Next
 // 在半透明卡片列表上非常抢眼；项目里此前散着三种写法（6px 带轨道、裸默认、
 // 自绘 3px 矩形），同一份界面能同时看到两种条。
 //
-// 覆盖式：它不参与布局宽度。列表行里右对齐的内容要么自己有内边距，
+// 两个必须钉死的细节（都是实测踩出来的，别再改回去）：
+//  ① 滑块要让开右侧 8px：无边框窗口的缩放热区就是最外 8px（ResizeFrame，z 9000），
+//     贴着窗口边的滑块会被缩放热区整个盖住 —— 想拖条结果在拖窗口。所以本体宽 14，
+//     右侧留 8px 空白，滑块正好落在缩放热区的内侧。
+//  ② 只在「真的溢出」时显形：列表还在异步填充时（下载页各分类、Mod 列表首帧），
+//     contentHeight 会短暂大于 height，按默认 policy 就会画出一小截残条，
+//     看起来像界面坏了。溢出不足 8px 一律不显示。
+//
+// 覆盖式：不参与布局宽度。列表里右对齐的内容要么自己有内边距，
 // 要么按 `width - bar.width` 让开（见 ResourceDetailPage.oldList 的注释）。
 ScrollBar {
     id: bar
 
     policy: ScrollBar.AsNeeded
-    // 命中区 10px，滑块本体 6px（左右各留 2px 空隙），比 Win11 略宽一点便于拖中
-    implicitWidth: 10
-    implicitHeight: 10
-    padding: 2
+    // 命中区 14px：滑块 6px + 右侧 8px 让位给窗口缩放热区
+    implicitWidth: 14
+    implicitHeight: 14
+    leftPadding: 0
+    rightPadding: 8
+    topPadding: 0
+    bottomPadding: 0
 
     // 是否处于「刚滚过 / 刚悬停」的活跃期；超时就淡出
     property bool hot: false
     readonly property bool overHot: hoverH.hovered || bar.pressed
     readonly property int handleThickness: 6
+
+    // 真的溢出了吗（留 8px 容差，躲开异步填充期的抖动）
+    readonly property bool overflowing: {
+        var f = bar.parent
+        if (!f) return false
+        var ch = f.contentHeight
+        if (typeof ch === "number" && ch > 0) return (ch - f.height) > 8
+        return bar.size < 1
+    }
+    // 没溢出时彻底隐藏：既不留残条，也不在右边缘偷偷吃掉鼠标
+    visible: bar.overflowing
 
     function wake() {
         bar.hot = true

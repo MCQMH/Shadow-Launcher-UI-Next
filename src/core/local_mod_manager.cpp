@@ -733,7 +733,8 @@ QString readModMcHint(const QString& path)
             const QJsonArray arr = dep.toArray();
             for (const QJsonValue& v : arr)
                 if (v.isString()) out << v.toString();
-            return out.join(QLatin1Char('|'));
+            // 数组形式 = 「其中任意一个都行」，前端按 || 拆开判
+            return out.join(QStringLiteral(" || "));
         }
         return {};
     }
