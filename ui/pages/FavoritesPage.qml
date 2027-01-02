@@ -111,6 +111,11 @@ Item {
     property string instId: ""
     property bool installing: false
     property string stageText: ""
+    // ── 一键安装可暂停（2026-01-02）──
+    property bool paused: false
+    property int pausedDlId: -1        // 被暂停在途的那条下载（<=0 表示没有）
+    property var waitingVers: null      // 暂停时刚好停在「等版本列表」，先把结果存下来
+    property int pausedDone: 0          // 暂停那一刻已经走了几项，恢复后用来说话
     property var queue: []
     property var curJob: null
     property var results: []
@@ -309,24 +314,52 @@ Item {
 
     // 版本里挑「适配实例 + release→beta→alpha」
     // 注意 vers 里放的是 details 的复合 key（gv|version_number），details[key] 才是版本详情。
+    // MC 版本比到小版本：「26.4」和「26.4.1」算同一档，「26.1」和「26.4」不算
+    function mcMinor(v) {
+        var str = String(v || "")
+        var p = str.split(".")
+        if (p.length <= 1) return str
+        return p[0] + "." + p[1]
+    }
+    // 适配档位：0=精确命中实例的 MC 版本，1=同小版本，2=这份文件没声明 MC 版本（通用），3=不适用
+    function mcTier(gvs, mc) {
+        if (!mc || mc.length === 0) return 0
+        if (!gvs || gvs.length === 0) return 2
+        if (gvs.indexOf(mc) >= 0) return 0
+        var a = page.mcMinor(mc)
+        for (var i = 0; i < gvs.length; ++i)
+            if (page.mcMinor(String(gvs[i])) === a) return 1
+        return 3
+    }
+    // 版本挑选（2026-01-02 重写）：给选中实例挑「能用的最新一版」
+    //   ① 先按加载器滤（mod 才有）
+    //   ② 再按 MC 适配档位收敛：精确 > 同小版本 > 未声明；一档都够不着才判「没有适配文件」
+    //   ③ 同一档里只认 release —— 有 release 就绝不下 beta/alpha；整档都没 release 才退回去
+    //   ④ 同通道里取发布时间最晚的那一版
     function pickVersion(vers, details, mc, loader, type) {
         var rank = { release: 3, beta: 2, alpha: 1 }
-        var best = null, bestRank = -1, bestDate = ""
+        var best = null, bestTier = 9, bestRank = -1, bestDate = ""
         for (var i = 0; i < (vers || []).length; ++i) {
             var key = vers[i]
             var d = details[key] || ({})
             if (!d.url || !d.filename) continue
-            var gvs = page.listOf(d.game_versions)
-            if (gvs.length === 0 && d.game_version) gvs = [String(d.game_version)]
-            if (mc && mc.length > 0 && gvs.length > 0 && gvs.indexOf(mc) < 0) continue
             if (type === "mod" && loader && loader.length > 0) {
                 var lds = page.listOf(d.loaders)
                 if (lds.length > 0 && lds.indexOf(loader) < 0) continue
             }
+            var gvs = page.listOf(d.game_versions)
+            if (gvs.length === 0 && d.game_version) gvs = [String(d.game_version)]
+            var tier = page.mcTier(gvs, mc)
+            if (tier >= 3) continue
             var r = rank[String(d.version_type || "").toLowerCase()]
             if (r === undefined) r = 3      // 类型缺失/罕见值时按 release 处理，别把能装的丢掉
             var dt = String(d.date_published || "")
-            if (!best || r > bestRank || (r === bestRank && dt > bestDate)) {
+            var better = false
+            if (!best) better = true
+            else if (tier < bestTier) better = true
+            else if (tier === bestTier && r > bestRank) better = true
+            else if (tier === bestTier && r === bestRank && dt > bestDate) better = true
+            if (better) {
                 best = {
                     id: String(d.id || ""),                  // 兼容既有调用
                     versionId: String(d.id || key),
@@ -335,9 +368,10 @@ Item {
                     size: Number(d.size) || 0,
                     sha1: String(d.sha1 || ""),
                     version_number: String(d.version_number || ""),
-                    version_type: String(d.version_type || "release")
+                    version_type: String(d.version_type || "release"),
+                    mcTier: tier
                 }
-                bestRank = r; bestDate = dt
+                bestTier = tier; bestRank = r; bestDate = dt
             }
         }
         return best
@@ -514,13 +548,55 @@ Item {
         page.queue = jobs
         page.results = []
         page.installing = true
+        page.paused = false
+        page.pausedDlId = -1
+        page.waitingVers = null
         page.stageText = qsTr("准备中…")
         // 下载统一在「下载进度」页看进度，收藏页只留一句"安装到第几个"
         if (page.toast) page.toast.show(qsTr("开始安装，下载进度见侧栏「下载进度」"), 3200, "info")
         page.runNext()
     }
 
+    // ── 暂停 / 继续（2026-01-02）──
+    // 暂停落在两处：① 正在下这一个文件 → 交给后端断点暂停（abort + 记 offset，恢复时续传，
+    // 沿用同一个 downloadId，队列那边的 pendingDownloadId 不用改）；② 刚发出版本请求还没回来
+    // → 把回包存进 waitingVers，恢复时原样重放。
+    function pauseInstall() {
+        if (!page.installing || page.paused) return
+        page.paused = true
+        page.pausedDone = page.results.length
+        jobWatch.stop()                         // 别让 90 秒兜底在暂停期间把这项判失败
+        if (page.pendingDownloadId > 0 && page.b) {
+            page.pausedDlId = page.pendingDownloadId
+            page.b.pauseModFileDownload(page.pendingDownloadId)
+            page.stageText = qsTr("已暂停（%1/%2）").arg(page.results.length + 1)
+                                             .arg(page.results.length + page.queue.length + 1)
+        } else {
+            page.stageText = qsTr("已暂停")
+        }
+    }
+    function resumeInstall() {
+        if (!page.installing || !page.paused) return
+        page.paused = false
+        page.stageText = qsTr("安装中 %1/%2").arg(page.results.length + 1)
+                                             .arg(page.results.length + page.queue.length + 1)
+        jobWatch.restart()
+        if (page.pausedDlId > 0) {
+            var id = page.pausedDlId
+            page.pausedDlId = -1
+            page.b.resumeModFileDownload(id)
+            return
+        }
+        if (page.waitingVers) {
+            var w = page.waitingVers
+            page.waitingVers = null
+            if (w.failed) page.finishOne("fail")
+            else page.onVersionsForJob(w.slug, w.vers, w.details)
+        }
+    }
+
     function runNext() {
+        if (page.paused) return
         if (page.queue.length === 0) { page.finishInstall(); return }
         var it = page.queue.shift()
         page.curJob = it
@@ -546,6 +622,7 @@ Item {
 
     function onVersionsForJob(slug, vers, details) {
         if (!page.installing || !page.curJob || page.curJob.slug !== slug) return
+        if (page.paused) { page.waitingVers = { slug: slug, vers: vers, details: details }; return }
         page.pendingVersions = vers || []
         page.pendingDetails = details || ({})
         var job = page.curJob
@@ -615,6 +692,9 @@ Item {
         jobWatch.stop()
         page.installing = false
         page.stageText = ""
+        page.paused = false
+        page.pausedDlId = -1
+        page.waitingVers = null
         var ok = 0, skip = [], fail = []
         for (var i = 0; i < page.results.length; ++i) {
             var r = page.results[i]
@@ -670,6 +750,13 @@ Item {
         function onResourcepackVersionsPartial(slug, vers, details) {
             if (page.installing) page.onVersionsForJob(slug, vers, details)
         }
+        // 版本列表拉失败（CF 没配 Key / 网络断了）必须立刻放行队列，
+        // 否则要干等到 90 秒兜底，一整批 20 项就是半小时。
+        function onResourceVersionsFailed(slug, err) {
+            if (!page.installing) return
+            if (page.paused) { page.waitingVers = { slug: slug, failed: true }; return }
+            if (page.curJob && page.curJob.slug === slug) page.finishOne("fail")
+        }
         function onVersionDependenciesResolved(versionId, deps) {
             if (page.depResolving.length === 0) return
             if (versionId !== page.depPendingVersionId) return
@@ -691,11 +778,13 @@ Item {
             Qt.callLater(page.resolveNextDep)
         }
         function onModFileDownloadFinished(downloadId, success, filePath, displayName) {
+            if (page.paused && downloadId === page.pendingDownloadId) return
             if (page.installing && downloadId === page.pendingDownloadId) {
                 page.finishOne(success ? "ok" : "fail")
             }
         }
         function onModFileDownloadFailed(downloadId, errorDetail, displayName) {
+            if (page.paused && downloadId === page.pendingDownloadId) return
             if (page.installing && downloadId === page.pendingDownloadId) page.finishOne("fail")
         }
         function onModFileDownloadSkipped(downloadId, filePath, reason, displayName) {
@@ -1388,8 +1477,18 @@ Item {
                                 text: page.installing ? page.stageText
                                                       : qsTr("一键安装到选中实例%1")
                                                         .arg(page.selCount() > 0 ? "（" + page.selCount() + "）" : "")
-                                busy: page.installing
+                                busy: page.installing && !page.paused
                                 onClicked: page.startInstall()
+                            }
+
+                            // 安装途中才能暂停：暂停后按钮变「继续」，主按钮停转但保留进度文案
+                            SButton {
+                                visible: page.installing
+                                kind: 1
+                                height: 40
+                                width: Math.min(96, implicitWidth)
+                                text: page.paused ? qsTr("继续") : qsTr("暂停")
+                                onClicked: page.paused ? page.resumeInstall() : page.pauseInstall()
                             }
                         }
 
