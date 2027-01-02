@@ -36,63 +36,38 @@ Item {
     }
 
     // ══ MCQMH: 收藏 ══
-    // 只碰 favorites/v1 这一个 key；收藏页读同一份，两边改完都整包写回。
-    function favLoad() {
-        var txt = page.b ? page.b.favoritesJson() : ""
-        if (txt === null || txt === undefined) txt = ""
-        var d = null
-        if (txt && String(txt).length > 0) {
-            try { d = JSON.parse(String(txt)) } catch (e) { d = null }
-        }
-        if (!d || typeof d !== "object") d = null
-        if (!d) d = { v: 1, items: [], folders: [] }
-        if (!d.items) d.items = []
-        if (!d.folders || d.folders.length === 0)
-            d.folders = [{ id: "default", name: qsTr("默认收藏夹"), color: "#f5c542", locked: true }]
-        page.favData = d
-    }
-    function favSave() {
-        page.favTick++
-        if (!page.b) return
-        page.favData.v = 1
-        page.b.setFavoritesJson(JSON.stringify(page.favData))
-    }
-    function favItemFor(kind, slug, meta) {
-        return {
-            key: kind + "|" + slug, type: kind, slug: slug,
-            source: (meta && meta.source) || "", title: (meta && meta.title) || "",
-            zh: (meta && meta.zh) || "", desc: (meta && meta.desc) || "",
-            icon: (meta && (meta.icon || meta.iconUrl)) || "",
-            dl: (meta && meta.downloads) || 0,
-            date: (meta && meta.dateModified) || "", ver: "",
-            folders: ["default"]
-        }
-    }
-    // 返回 true 表示这次真写进去了（已存在则什么都不做）
-    function favAddOne(obj) {
-        if (!page.favData.items) page.favData.items = []
-        for (var i = 0; i < page.favData.items.length; ++i)
-            if (page.favData.items[i] && page.favData.items[i].key === obj.key) return false
-        page.favData.items.push(obj)
+    // 数据真源是 Favorites 单例（资源库卡片 / 收藏页 / 这里读写同一份），
+    // 这一层只管「收藏按钮 + 补必需前置」。
+    function favLoad() { /* 单例自持，无需加载 */ }
+    function favSave() { /* 单例自己落盘 */ }
+    function favAddOne(kind, slug, meta) {
+        if (!Favorites.favable(kind) || Favorites.has(kind, slug)) return false
+        Favorites.add(kind, slug, {
+            source: meta && meta.source,
+            title: meta && (meta.title || meta.zh),
+            zh: meta && meta.zh,
+            desc: meta && meta.desc,
+            icon: meta && (meta.icon || meta.iconUrl),
+            downloads: meta && meta.downloads,
+            dateModified: meta && meta.dateModified,
+            ver: meta && meta.ver
+        }, "default")
         return true
-    }
-    function favRemoveKey(k) {
-        var out = []
-        var it = page.favData.items || []
-        for (var i = 0; i < it.length; ++i)
-            if (it[i] && it[i].key !== k) out.push(it[i])
-        page.favData.items = out
     }
     function toggleFavorite() {
         if (page.slug.length === 0) return
-        page.favLoad()
+        // 数据包 / 整合包不是「按实例装一个文件」的东西，收进收藏夹既装不了也说不清
+        if (!Favorites.favable(page.kind)) {
+            if (page.toast)
+                page.toast.show(qsTr("%1不能收藏").arg(page.kind === "modpack" ? qsTr("整合包") : qsTr("数据包")), 2600, "warning")
+            return
+        }
         if (page.faved) {
-            page.favRemoveKey(page.favKey)
-            page.favSave()
+            Favorites.removeByKey(page.favKey)
             if (page.toast) page.toast.show(qsTr("已取消收藏"), 2000, "info")
             return
         }
-        if (page.favAddOne(page.favItemFor(page.kind, page.slug, page.item))) page.favSave()
+        page.favAddOne(page.kind, page.slug, page.item)
         if (page.toast) page.toast.show(qsTr("已收藏「%1」").arg(page.item.zh || page.item.title || page.slug), 1800, "info")
         // 只有 Mod 有必需前置；光影/资源包没有
         if (page.kind === "mod") page.favScanDeps()
@@ -159,8 +134,7 @@ Item {
         page.b.fetchVersionDependencies(slug, String(best.id), "", "")
     }
     function favAddOneIfNew(slug, meta) {
-        var obj = page.favItemFor("mod", slug, meta)
-        if (page.favAddOne(obj)) { page.favSave(); page.favDepAdded++ }
+        if (page.favAddOne("mod", slug, meta || {})) page.favDepAdded++
     }
     function favOnDeps(versionId, deps) {
         if (page.favDepPending.length === 0 || versionId !== page.favDepPending) return
@@ -172,12 +146,7 @@ Item {
             if (String(d.dependency_type || "required") !== "required") continue
             var ds = String(d.slug || "")
             if (ds.length === 0 || page.favSeen[ds]) continue
-            if (page.favData.items) {
-                var dup = false
-                for (var k = 0; k < page.favData.items.length; ++k)
-                    if (page.favData.items[k] && page.favData.items[k].key === ("mod|" + ds)) { dup = true; break }
-                if (dup) { page.favSeen[ds] = true; continue }
-            }
+            if (Favorites.has("mod", ds)) { page.favSeen[ds] = true; continue }
             page.favSeen[ds] = true
             if (q.length < 12) q.push({ slug: ds, meta: {
                 source: d.source || "Modrinth", title: d.title || ds,
@@ -215,8 +184,7 @@ Item {
     property bool showOld: false
     property var deps: []
 
-    // ── MCQMH: 收藏（与收藏页共用后端 favorites/v1，同一份数据） ──
-    property var favData: ({ v: 1, items: [], folders: [] })
+    // ── MCQMH: 收藏（数据在 Favorites 单例里，卡片 / 收藏页 / 这里同一份） ──
     // 收藏 Mod 时补前置用的队列（广度优先，去重，上限 12）
     property var favQueue: []
     property var favSeen: ({})
@@ -224,17 +192,9 @@ Item {
     property var favCurJob: null
     property string favDepPending: ""
     property int favDepAdded: 0
-    // 原地改 favData.items 不会发属性变更通知，收藏态靠这个计数器重算
-    property int favTick: 0
     readonly property string favKey: page.kind + "|" + page.slug
-    readonly property bool faved: {
-        page.favTick
-        if (!page.favData || !page.favData.items) return false
-        var it = page.favData.items
-        for (var i = 0; i < it.length; ++i)
-            if (it[i] && it[i].key === page.favKey) return true
-        return false
-    }
+    // 单例的 items 是 property，改一次就会重新求值，不用再靠计数器刷新
+    readonly property bool faved: page.kind.length > 0 && page.slug.length > 0 && Favorites.has(page.kind, page.slug)
     property var depChecked: ({})
     property bool depsLoading: false
     // CurseForge 项目（纯数字 slug）：依赖走 /mods/{id} 的 latestFiles，不是版本级接口
@@ -1566,9 +1526,11 @@ Item {
             MouseArea { id: backHover; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.back() }
         }
 
-        // MCQMH: 收藏开关（写 favorites/v1，收藏页读同一份）
+        // MCQMH: 收藏开关（数据真源是 Favorites 单例，资源库卡片同步显示）
+        // 数据包 / 整合包不提供收藏（favable=false 时整颗按钮都不出现）
         Rectangle {
             id: favBtn
+            visible: Favorites.favable(page.kind)
             anchors.right: parent.right; anchors.rightMargin: page.padL
             anchors.verticalCenter: parent.verticalCenter
             width: favRow.width + 20; height: 28; radius: Theme.rSm
@@ -1581,7 +1543,7 @@ Item {
                 anchors.centerIn: parent
                 spacing: 6
                 SIcon {
-                    name: "star"
+                    name: page.faved ? "star-filled" : "star"
                     size: 13
                     color: page.faved ? "#f5c542" : Theme.fg2
                 }

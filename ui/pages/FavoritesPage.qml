@@ -18,15 +18,18 @@ Item {
     signal close()
 
     // ── 外观 ──
-    readonly property int topH: 60
+    readonly property int topH: 64        // 与 DownloadPage 顶栏同高，切页时不会跳一下
     readonly property int sideW: 208
-    readonly property int padH: 16
+    readonly property int padH: 24
+    readonly property int winBtnReserve: 84   // 右上角是窗口自己的最小化/关闭，留出来
     readonly property int pageSize: 9
 
     // ── 数据 ──
     // item: { key, type, slug, source, title, zh, desc, icon, dl, date, ver, folders:[id] }
-    property var items: []
-    property var folders: [{ id: "default", name: qsTr("默认收藏夹"), color: "#f5c542", locked: true }]
+    // 唯一真源是 Favorites 单例：资源库卡片 / 详情页 / 这一页读写同一份。
+    // 早先三处各自 JSON.parse 自己的副本，才会出现「详情页收藏了，卡片还是空心星」。
+    readonly property var items: Favorites.items
+    readonly property var folders: Favorites.folders
 
     // ── 视图状态 ──
     property string scope: "folder"        // folder | all
@@ -96,108 +99,51 @@ Item {
     }
 
     // ── 持久化 ──
-    Component.onCompleted: page.loadFav()
-    function loadFav() {
-        if (!page.b) return
-        var raw = page.b.favoritesJson()
-        if (raw === null || raw === undefined || String(raw).length === 0) return
-        raw = String(raw)
-        try {
-            var d = JSON.parse(raw)
-            if (d && d.items && d.items.length !== undefined) page.items = d.items
-            if (d && d.folders && d.folders.length > 0) page.folders = d.folders
-        } catch (e) {
-            console.warn("[fav] 收藏数据解析失败", e)
+    Component.onCompleted: { page.loadFav(); page.curFolder = Favorites.currentFolder }
+    // 单例才是持有者，这里只是转发（历史调用点不用改）
+    function loadFav() { Favorites.reload() }
+    function saveFav() { Favorites.save() }
+
+    // 收藏夹选中项与单例保持同步（单例那边持久化）
+    onCurFolderChanged: Favorites.setCurrent(page.curFolder)
+    Connections {
+        target: Favorites
+        function onChanged() {
+            if (Favorites.currentFolder !== page.curFolder) page.curFolder = Favorites.currentFolder
         }
-    }
-    function saveFav() {
-        if (!page.b) return
-        page.b.setFavoritesJson(JSON.stringify({ v: 1, items: page.items, folders: page.folders }))
     }
 
     // ── 收藏判定 ──
-    function findItem(type, slug) {
-        for (var i = 0; i < page.items.length; ++i)
-            if (page.items[i].key === page.keyOf(type, slug)) return page.items[i]
-        return null
-    }
+    function findItem(type, slug) { return Favorites.itemByKey(page.keyOf(type, slug)) }
     function inFolder(type, slug, fid) {
         var it = page.findItem(type, slug)
-        return !!it && it.folders.indexOf(fid) >= 0
+        return !!it && (it.folders || []).indexOf(fid) >= 0
     }
-    function folderName(fid) {
-        for (var i = 0; i < page.folders.length; ++i)
-            if (page.folders[i].id === fid) return page.folders[i].name
-        return fid
-    }
+    function folderName(fid) { return Favorites.folderName(fid) }
     function folderColor(fid) {
         for (var i = 0; i < page.folders.length; ++i)
             if (page.folders[i].id === fid) return page.folders[i].color
         return "#98a1ae"
     }
-    function countOf(fid) {
-        var n = 0
-        for (var i = 0; i < page.items.length; ++i)
-            if (page.items[i].folders.indexOf(fid) >= 0) n++
-        return n
-    }
+    function countOf(fid) { return Favorites.countOf(fid) }
 
     // 一个项可属多夹：取消最后一个夹等于取消收藏
     function toggleFolder(type, slug, fid) {
-        var arr = page.items.slice()
-        var key = page.keyOf(type, slug)
-        var idx = -1
-        for (var i = 0; i < arr.length; ++i) if (arr[i].key === key) { idx = i; break }
-        if (idx < 0) return
-        var it = {}
-        for (var k in arr[idx]) it[k] = arr[idx][k]
-        var fs = (it.folders || []).slice()
-        var p = fs.indexOf(fid)
-        if (p >= 0) fs.splice(p, 1); else fs.push(fid)
-        it.folders = fs
-        if (fs.length === 0) arr.splice(idx, 1)
-        else arr[idx] = it
-        page.items = arr
-        page.saveFav()
+        Favorites.removeFromFolder(page.keyOf(type, slug), fid)
     }
-    function unstar(type, slug) {
-        var arr = []
-        var key = page.keyOf(type, slug)
-        for (var i = 0; i < page.items.length; ++i)
-            if (page.items[i].key !== key) arr.push(page.items[i])
-        page.items = arr
-        page.saveFav()
-    }
+    function unstar(type, slug) { Favorites.removeByKey(page.keyOf(type, slug)) }
 
     // 收藏（带前置）：先把自己放进去，再异步解析 required 依赖
     function collect(info, fid) {
         if (!info || !info.slug) return
         var type = info.type || "mod"
-        if (type === "datapack") return          // 数据包不进收藏
+        if (!Favorites.favable(type)) return     // 数据包 / 整合包不进收藏
         if (page.inFolder(type, info.slug, fid)) return
-        var arr = page.items.slice()
-        var key = page.keyOf(type, info.slug)
-        var idx = -1
-        for (var i = 0; i < arr.length; ++i) if (arr[i].key === key) { idx = i; break }
-        if (idx >= 0) {
-            var it = {}
-            for (var k in arr[idx]) it[k] = arr[idx][k]
-            it.folders = (it.folders || []).concat([fid])
-            arr[idx] = it
-        } else {
-            arr.push({
-                key: key, type: type, slug: info.slug,
-                source: info.source || "Modrinth",
-                title: info.title || info.slug,
-                zh: info.zh || "",
-                desc: info.desc || "",
-                icon: info.icon || "",
-                dl: info.dl || 0, date: info.date || "", ver: info.ver || "",
-                folders: [fid]
-            })
-        }
-        page.items = arr
-        page.saveFav()
+        Favorites.add(type, info.slug, {
+            source: info.source, title: info.title, zh: info.zh,
+            desc: info.desc, icon: info.icon, downloads: info.dl,
+            dateModified: info.date, ver: info.ver
+        }, fid)
         if (type === "mod") page.beginDepResolve(info.slug, fid)
     }
 
@@ -432,6 +378,8 @@ Item {
         page.results = []
         page.installing = true
         page.stageText = qsTr("准备中…")
+        // 下载统一在「下载进度」页看进度，收藏页只留一句"安装到第几个"
+        if (page.toast) page.toast.show(qsTr("开始安装，下载进度见侧栏「下载进度」"), 3200, "info")
         page.runNext()
     }
 
@@ -618,32 +566,15 @@ Item {
     property string depPendingVersionId: ""
 
     function addDepItem(slug, d) {
-        var arr = page.items.slice()
-        var key = page.keyOf("mod", slug)
-        for (var i = 0; i < arr.length; ++i) {
-            if (arr[i].key === key) {
-                var it0 = {}
-                for (var k0 in arr[i]) it0[k0] = arr[i][k0]
-                if (it0.folders.indexOf(page.depRootFolder) < 0)
-                    it0.folders = it0.folders.concat([page.depRootFolder])
-                arr[i] = it0
-                page.items = arr
-                page.saveFav()
-                return
-            }
-        }
-        arr.push({
-            key: key, type: "mod", slug: slug,
+        var existed = Favorites.has("mod", slug)
+        Favorites.add("mod", slug, {
             source: "Modrinth",
             title: String(d.title || slug),
             zh: "", desc: "",
             icon: String(d.icon_url || ""),
-            dl: 0, date: "", ver: String(d.version_number || ""),
-            folders: [page.depRootFolder]
-        })
-        page.items = arr
-        page.saveFav()
-        page.depAdded.push(String(d.title || slug))
+            ver: String(d.version_number || "")
+        }, page.depRootFolder)
+        if (!existed) page.depAdded.push(String(d.title || slug))
     }
 
     // ══════════ UI ══════════
@@ -743,7 +674,7 @@ Item {
             Rectangle {
                 id: searchBox
                 width: 200; height: 34; radius: Theme.rSm
-                anchors.right: winRow.left; anchors.rightMargin: 12
+                anchors.right: parent.right; anchors.rightMargin: page.winBtnReserve
                 color: Theme.bgInput
                 border.width: 1
                 border.color: searchInput.activeFocus ? Theme.line3 : Theme.line
@@ -772,28 +703,8 @@ Item {
                 }
             }
 
-            Row {
-                id: winRow
-                anchors.right: parent.right; anchors.rightMargin: 8
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 2
-                SWindowButton {
-                    iconName: "minus"; hostWindow: Window.window
-                    onClicked: if (Window.window) Window.window.showMinimized()
-                }
-                SWindowButton {
-                    iconName: "box"; hostWindow: Window.window
-                    onClicked: {
-                        var w = Window.window
-                        if (!w) return
-                        if (w.visibility === Window.Maximized) w.showNormal(); else w.showMaximized()
-                    }
-                }
-                SWindowButton {
-                    iconName: "x"; danger: true; hostWindow: Window.window
-                    onClicked: if (Window.window) Window.window.close()
-                }
-            }
+            // 窗口按钮由 StageShell 统一提供（z:900，所有页面共用），
+            // 这里不再自绘一套，否则和原来的那组重叠。
         }
 
         // ── 左栏 + 内容 ──
@@ -819,9 +730,13 @@ Item {
                     Repeater {
                         model: page.folders
                         Rectangle {
+                            id: fRow
                             width: sideCol.width - 20; height: 40; radius: Theme.rSm
+                            property bool hot: fHov.hovered
                             color: page.curFolder === modelData.id && page.scope === "folder"
-                                   ? Theme.bgHover : "transparent"
+                                   ? Theme.bgHover : (fRow.hot ? Theme.bgRaised : "transparent")
+                            Behavior on color { ColorAnimation { duration: Theme.durFast; easing.type: Theme.easeStandard } }
+                            HoverHandler { id: fHov }
                             Row {
                                 anchors.left: parent.left; anchors.leftMargin: 11
                                 anchors.right: parent.right; anchors.rightMargin: 10
@@ -851,6 +766,7 @@ Item {
                                     verticalAlignment: Text.AlignVCenter
                                     text: page.countOf(modelData.id)
                                     color: Theme.fg4; font.family: Theme.fontFamily; font.pixelSize: 11
+                                    visible: !fRow.hot
                                 }
                             }
                             MouseArea {
@@ -860,6 +776,37 @@ Item {
                                     page.curFolder = modelData.id
                                     page.pageIdx = 0
                                     page.clearSel()
+                                }
+                            }
+                            // 管理入口：光标进这一行才出现，只有一个「···」，点开是重命名 / 删除
+                            Item {
+                                id: fMore
+                                width: 22; height: 22
+                                anchors.right: parent.right; anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: fRow.hot
+                                Rectangle {
+                                    anchors.fill: parent; radius: Theme.rSm
+                                    color: mHov.containsMouse ? Theme.bgHover : "transparent"
+                                }
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "···"
+                                    color: Theme.fg2; font.family: Theme.fontFamily; font.pixelSize: 13
+                                }
+                                MouseArea {
+                                    id: mHov
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        folderMenu.targetId = modelData.id
+                                        folderMenu.targetLocked = !!modelData.locked
+                                        var g = fMore.mapToItem(null, 0, fMore.height + 4)
+                                        folderMenu.x = Math.max(8, g.x - 146)
+                                        folderMenu.y = Math.min(g.y, page.height - 84)
+                                        folderMenu.open()
+                                    }
                                 }
                             }
                         }
@@ -1296,11 +1243,7 @@ Item {
                     onClicked: {
                         var keys = []
                         for (var k in page.selected) keys.push(k)
-                        var arr = []
-                        for (var i = 0; i < page.items.length; ++i)
-                            if (keys.indexOf(page.items[i].key) < 0) arr.push(page.items[i])
-                        page.items = arr
-                        page.saveFav()
+                        for (var i = 0; i < keys.length; ++i) Favorites.removeByKey(keys[i])
                         page.clearSel()
                     }
                 }
@@ -1374,9 +1317,84 @@ Item {
         onOpened: page.loadInstances()
     }
 
-    // ── 新建收藏夹 ──
+    // ── 新建 / 重命名收藏夹 ──
     property bool newFolderOpen: false
-    function openNewFolder() { page.newFolderOpen = true; folderInput.text = "" }
+    property string folderEditId: ""           // 空 = 新建，非空 = 重命名
+    readonly property bool folderRenaming: page.folderEditId.length > 0
+    function openNewFolder() { page.folderEditId = ""; page.newFolderOpen = true; folderInput.text = "" }
+    function openRenameFolder(fid) {
+        page.folderEditId = fid
+        page.newFolderOpen = true
+        folderInput.text = Favorites.folderName(fid)
+        folderInput.selectAll()
+    }
+
+    // 左栏「···」弹出的菜单
+    Popup {
+        id: folderMenu
+        property string targetId: ""
+        property bool targetLocked: false
+        width: 168; padding: 6
+        modal: false
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle {
+            color: Theme.bgRaised; radius: Theme.rMd
+            border.width: 1; border.color: Theme.line2
+        }
+        contentItem: Column {
+            spacing: 2
+            Rectangle {
+                width: parent.width; height: 32; radius: Theme.rSm
+                color: rHov.containsMouse && !folderMenu.targetLocked ? Theme.bgHover : "transparent"
+                Text {
+                    anchors.left: parent.left; anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("重命名")
+                    color: folderMenu.targetLocked ? Theme.fg4 : Theme.fg2
+                    font.family: Theme.fontFamily; font.pixelSize: 12
+                }
+                MouseArea {
+                    id: rHov
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: !folderMenu.targetLocked
+                    cursorShape: folderMenu.targetLocked ? Qt.ArrowCursor : Qt.PointingHandCursor
+                    onClicked: {
+                        var id0 = folderMenu.targetId
+                        folderMenu.close()
+                        page.openRenameFolder(id0)
+                    }
+                }
+            }
+            Rectangle {
+                width: parent.width; height: 32; radius: Theme.rSm
+                color: dHov.containsMouse && !folderMenu.targetLocked ? Theme.bgHover : "transparent"
+                Text {
+                    anchors.left: parent.left; anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("删除收藏夹")
+                    color: folderMenu.targetLocked ? Theme.fg4 : Theme.danger
+                    font.family: Theme.fontFamily; font.pixelSize: 12
+                }
+                MouseArea {
+                    id: dHov
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    enabled: !folderMenu.targetLocked
+                    cursorShape: folderMenu.targetLocked ? Qt.ArrowCursor : Qt.PointingHandCursor
+                    onClicked: {
+                        var id1 = folderMenu.targetId
+                        folderMenu.close()
+                        if (Favorites.removeFolder(id1)) {
+                            page.pageIdx = 0
+                            page.clearSel()
+                            if (page.toast) page.toast.show(qsTr("已删除收藏夹"), 2200, "info")
+                        }
+                    }
+                }
+            }
+        }
+    }
     Popup {
         id: folderPopup
         visible: page.newFolderOpen
@@ -1384,7 +1402,7 @@ Item {
         anchors.centerIn: parent
         modal: false
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        onClosed: page.newFolderOpen = false
+        onClosed: { page.newFolderOpen = false; page.folderEditId = "" }
         background: Rectangle {
             color: Theme.bgRaised; radius: Theme.rMd
             border.width: 1; border.color: Theme.line2
@@ -1392,7 +1410,7 @@ Item {
         contentItem: Column {
             spacing: 10
             Text {
-                text: qsTr("新建收藏夹")
+                text: page.folderRenaming ? qsTr("重命名收藏夹") : qsTr("新建收藏夹")
                 color: Theme.fg; font.family: Theme.fontFamily; font.pixelSize: 14; font.weight: Font.DemiBold
             }
             Rectangle {
@@ -1424,7 +1442,8 @@ Item {
                 Rectangle {
                     width: 68; height: 30; radius: Theme.rSm; color: Theme.accent
                     Text {
-                        anchors.centerIn: parent; text: qsTr("创建")
+                        anchors.centerIn: parent
+                        text: page.folderRenaming ? qsTr("保存") : qsTr("创建")
                         color: Theme.accentFg; font.family: Theme.fontFamily; font.pixelSize: 12
                     }
                     MouseArea {
@@ -1432,10 +1451,12 @@ Item {
                         onClicked: {
                             var name = folderInput.text.trim()
                             if (name.length === 0) return
-                            var fs = page.folders.slice()
-                            fs.push({ id: "f" + Date.now(), name: name, color: "#98a1ae", locked: false })
-                            page.folders = fs
-                            page.saveFav()
+                            if (page.folderRenaming) {
+                                Favorites.renameFolder(page.folderEditId, name)
+                            } else {
+                                var nid = Favorites.addFolder(name)
+                                if (nid.length > 0) page.curFolder = nid
+                            }
                             folderPopup.close()
                         }
                     }

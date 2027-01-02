@@ -493,6 +493,18 @@ Item {
                     source: model.source
                     dateModified: model.dateModified
                     shimmerPhase: page.shinePhase
+                    // 收藏：数据包 / 整合包不给收藏（favable=false 自动不显示星标）
+                    favable: Favorites.favable(page.kind)
+                    faved: Favorites.has(page.kind, model.slug)
+                    onFavToggled: {
+                        var on = Favorites.toggle(page.kind, model.slug, {
+                            source: model.source, title: model.title, zh: model.zh,
+                            desc: model.desc, icon: model.icon,
+                            downloads: model.downloads, dateModified: model.dateModified
+                        })
+                        if (page.toast) page.toast.show(on ? qsTr("已收藏「%1」").arg(model.zh.length > 0 ? model.zh : model.title)
+                                                          : qsTr("已取消收藏"), 2200, "info")
+                    }
                     onClicked: page.openDetail(page.kind, {
                         slug: model.slug, title: model.title, zh: model.zh,
                         desc: model.desc, icon: model.icon, downloads: model.downloads,
